@@ -9,7 +9,18 @@ concurrency:
   group: monitor-mic-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  macos-core:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - name: Test companion control logic on macOS
+        run: |
+          git clone --single-branch --depth 1 --branch "$GITHUB_REF_NAME" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" .
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          zsh macos/test.sh
   companion:
+    outputs:
+      apk: ${{ steps.digest.outputs.apk }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -27,10 +38,16 @@ jobs:
         run: |
           python3 tests/check_install.py
           python3 tests/check_mic.py
+          javac -d "$RUNNER_TEMP" tests/MicAllocation.java android/src/com/gprocontrol/ble/MicStream.java
+          java -cp "$RUNNER_TEMP" com.gprocontrol.ble.MicAllocation
       - name: Build integrated companion with disposable test signing
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0"
           ./android/build-apk.sh
+      - id: digest
+        run: |
+          python3 tests/check_bundle.py android/build/GProControlBLE.apk
+          echo "apk=$(sha256sum android/build/GProControlBLE.apk | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
           name: mic-companion
@@ -89,6 +106,7 @@ jobs:
             sleep 2
           done
           test "$boot" = 1
+          echo "${{ needs.companion.outputs.apk }}  android/build/GProControlBLE.apk" | sha256sum -c -
           timeout 150 python3 -u tests/mic_emulator.py
   desktop:
     needs: companion
@@ -109,6 +127,8 @@ jobs:
         shell: cmd
         run: |
           call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          cl /std:c++17 /EHsc /utf-8 /W3 windows\tests\CoreTests.cpp windows\PresetEngine.cpp windows\BleProtocolCore.cpp windows\VolumeSyncQueue.cpp windows\UpdateCore.cpp /Fe:CoreTests.exe || exit /b 1
+          CoreTests.exe || exit /b 1
           python tests/check_mic.py
       - name: Build WinUI x64
         shell: pwsh
@@ -123,7 +143,9 @@ jobs:
           foreach ($file in @('adb.exe', 'AdbWinApi.dll', 'AdbWinUsbApi.dll')) {
             Copy-Item "$env:ANDROID_HOME/platform-tools/$file" windows/build/Release/Assets/
           }
-          ./windows/package.ps1 -Version '1.2.2-mic.2'
+          ./windows/package.ps1
+      - name: Verify Windows executable and exact companion in packaged ZIP
+        run: python tests/check_bundle.py windows/build/Release/Assets/GProControlBLE.apk "${{ needs.companion.outputs.apk }}"
       - uses: actions/upload-artifact@v4
         with:
           name: GProControl-mic-Windows-x64
