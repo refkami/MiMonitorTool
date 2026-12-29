@@ -110,6 +110,8 @@
     <ClInclude Include="AppState.h" />
     <ClInclude Include="BleClient.h" />
     <ClInclude Include="LanClient.h" />
+    <ClInclude Include="Microphone.h" />
+    <ClInclude Include="MicWire.h" />
     <ClInclude Include="BleProtocolCore.h" />
     <ClInclude Include="Config.h" />
     <ClInclude Include="Crash.h" />
@@ -150,6 +152,7 @@
     <ClCompile Include="Adb.cpp" />
     <ClCompile Include="BleClient.cpp" />
     <ClCompile Include="LanClient.cpp" />
+    <ClCompile Include="Microphone.cpp"><PrecompiledHeader>NotUsing</PrecompiledHeader></ClCompile>
     <ClCompile Include="BleProtocolCore.cpp"><PrecompiledHeader>NotUsing</PrecompiledHeader></ClCompile>
     <ClCompile Include="PresetEngine.cpp"><PrecompiledHeader>NotUsing</PrecompiledHeader></ClCompile>
     <ClCompile Include="UpdateCore.cpp"><PrecompiledHeader>NotUsing</PrecompiledHeader></ClCompile>

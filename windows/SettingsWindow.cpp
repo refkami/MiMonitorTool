@@ -1,5 +1,7 @@
 #include "pch.h"
 #include "SettingsWindow.h"
+#include "Microphone.h"
+#include <chrono>
 
 #include <algorithm>
 #include <cmath>
@@ -128,6 +130,7 @@ SettingsWindow::SettingsWindow()
 
 SettingsWindow::~SettingsWindow()
 {
+    if (m_micTimer) m_micTimer.Stop();
     if (m_hwnd)
     {
         RemoveWindowSubclass(m_hwnd, &SettingsWindow::FrameSubclassProc, 1);
@@ -295,6 +298,55 @@ StackPanel SettingsWindow::BuildConnectionTab()
     statusRow.Children().Append(reconnectBtn);
     m_companionTokenSection.Children().Append(statusRow);
     tab.Children().Append(m_companionTokenSection);
+
+    StackPanel micPanel;
+    micPanel.Spacing(6);
+    TextBlock micHelp;
+    micHelp.Text(L"机身麦克风 · 在显示器伴侣中开启后，配对电脑会持续接收声音。请使用已保存的局域网地址，Windows 输入选择 CABLE Output。");
+    micHelp.TextWrapping(TextWrapping::Wrap);
+    micHelp.FontSize(12);
+    micPanel.Children().Append(micHelp);
+    PasswordBox micCode;
+    micCode.PlaceholderText(L"独立麦克风配对码（32 位，已配对可留空）");
+    micCode.MaxLength(48);
+    micPanel.Children().Append(micCode);
+    StackPanel actionsMic;
+    actionsMic.Orientation(Orientation::Horizontal);
+    actionsMic.Spacing(8);
+    Button connectMic, stopMic, driverMic;
+    connectMic.Content(box_value(L"连接麦克风"));
+    stopMic.Content(box_value(L"停止接收"));
+    driverMic.Content(box_value(L"VB-CABLE 官网"));
+    TextBlock micStatus;
+    micStatus.TextWrapping(TextWrapping::Wrap);
+    micStatus.Text(hstring(MonitorMic::Status()));
+    connectMic.Click([this,micCode](auto const&, auto const&) {
+        auto saved = Config::LanAddress();
+        auto typed = Config::NormalizeLan(std::wstring(m_lanAddressField.Text()));
+        if (!saved || !typed || *saved != *typed || !MonitorMic::Enable(*saved, std::wstring(micCode.Password()))) {
+            m_errorInfo.Message(L"请先保存显示器的局域网地址，核对独立麦克风配对码及凭据管理器权限。");
+            m_errorInfo.IsOpen(true);
+            return;
+        }
+        micCode.Password(L"");
+        ClearError();
+    });
+    stopMic.Click([](auto const&, auto const&) { MonitorMic::Disable(); });
+    driverMic.Click([](auto const&, auto const&) {
+        ShellExecuteW(nullptr,L"open",L"https://vb-audio.com/Cable/",nullptr,nullptr,SW_SHOWNORMAL);
+    });
+    actionsMic.Children().Append(connectMic);
+    actionsMic.Children().Append(stopMic);
+    actionsMic.Children().Append(driverMic);
+    micPanel.Children().Append(actionsMic);
+    micPanel.Children().Append(micStatus);
+    m_lanSection.Children().Append(micPanel);
+    m_micTimer = m_window.DispatcherQueue().CreateTimer();
+    m_micTimer.Interval(std::chrono::milliseconds(600));
+    m_micTimer.Tick([micStatus](auto const&, auto const&) {
+        micStatus.Text(hstring(MonitorMic::Status()));
+    });
+    m_micTimer.Start();
 
     // One-Click ADB Companion App Installer Card (shown in LAN & BLE modes)
     m_installCard = Border();

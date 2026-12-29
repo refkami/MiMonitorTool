@@ -57,6 +57,8 @@ public final class MainActivity extends Activity {
     private TextView tokenValueView;
     private TextView lanAddrValueView;
     private TextView statusView;
+    private Button micButton;
+    private TextView micState;
     private Button grantButton;
     private Button lanToggleButton;
     private Button bleToggleButton;
@@ -210,6 +212,21 @@ public final class MainActivity extends Activity {
 
         grantButton = makeRemoteButton("授权蓝牙与通知权限", dp(10), true, v -> requestMissingPermissions());
         rightCol.addView(grantButton);
+        micState = makeSectionLabel("");
+        rightCol.addView(micState);
+        LinearLayout micRow = new LinearLayout(this);
+        micButton = makeGridButton("开启机身麦克风", true, v -> {
+            if (MicService.armed) {
+                stopService(new Intent(this, MicService.class));
+            } else {
+                new android.app.AlertDialog.Builder(this).setTitle("允许配对电脑使用机身麦克风？")
+                    .setMessage("连接后会持续向配对电脑发送加密声音，包括切到 HDMI 或 DP 后。可随时在这里或通知中关闭。")
+                    .setNegativeButton("取消", null).setPositiveButton("开启", (d, w) -> enableMic()).show();
+            }
+        });
+        micRow.addView(micButton);
+        micRow.addView(makeGridButton("麦克风配对码", false, v -> showMicCode()));
+        rightCol.addView(micRow);
 
         // 2-column row: LAN toggle | BLE toggle
         LinearLayout toggleRow = makeButtonRow(dp(10));
@@ -413,6 +430,11 @@ public final class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == 1472) {
+            if (grantResults.length == 2 && grantResults[0] == 0 && grantResults[1] == 0) enableMic();
+            else Toast.makeText(this, "需要录音和通知权限才能使用麦克风", Toast.LENGTH_LONG).show();
+            return;
+        }
         if (requestCode != REQUEST_PERMISSIONS) return;
         if (BleControlService.hasBluetoothPermissions(this)) {
             BleControlService.requestCheck(this);
@@ -462,7 +484,38 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void enableMic() {
+        if (!isLanEnabled(this)) {
+            Toast.makeText(this, "请先开启局域网控制", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED ||
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS}, 1472);
+            return;
+        }
+        try { startForegroundService(new Intent(this, MicService.class)); }
+        catch (RuntimeException e) { Toast.makeText(this, "请在显示器前台开启麦克风", Toast.LENGTH_LONG).show(); }
+    }
+
+    private void showMicCode() {
+        String code = MicService.code(this, false);
+        android.app.AlertDialog.Builder b = new android.app.AlertDialog.Builder(this)
+                .setTitle("电脑端输入此独立配对码，请勿分享")
+                .setMessage(code.isEmpty() ? "无法保存配对码" : code.replaceAll("(.{4})(?!$)", "$1 "))
+                .setPositiveButton("关闭", null);
+        if (!MicService.armed) b.setNeutralButton("重置并撤销旧配对", (d,w) -> {
+            MicService.code(this, true);
+            showMicCode();
+        });
+        android.app.AlertDialog dialog = b.create();
+        dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        dialog.show();
+    }
+
     private void refreshUi() {
+        micButton.setText(MicService.armed ? "关闭机身麦克风" : "开启机身麦克风");
+        micState.setText("麦克风 · " + MicService.status);
         boolean btReady = BleControlService.hasBluetoothPermissions(this);
         boolean lanOn = isLanEnabled(this);
         boolean bleOn = isBleEnabled(this);
@@ -570,6 +623,7 @@ public final class MainActivity extends Activity {
 
     static void setLanEnabled(Context context, boolean enabled) {
         preferences(context).edit().putBoolean(LAN_ENABLED_KEY, enabled).commit();
+        if (!enabled) context.stopService(new Intent(context, MicService.class));
     }
 
     static boolean isBleEnabled(Context context) {

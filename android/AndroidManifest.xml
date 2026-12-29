@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.gprocontrol.ble"
-    android:versionCode="27"
+    android:versionCode="28"
     android:versionName="1.2.2-beta.3">
     <uses-sdk android:minSdkVersion="34" android:targetSdkVersion="34" />
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
@@ -19,6 +19,9 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <application android:allowBackup="false" android:label="GProControl">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
@@ -28,6 +31,7 @@
             </intent-filter>
         </activity>
 
+        <service android:name=".MicService" android:exported="false" android:foregroundServiceType="microphone" />
         <service android:name=".BleControlService" android:directBootAware="true"
             android:exported="false" android:foregroundServiceType="connectedDevice|dataSync" />
 

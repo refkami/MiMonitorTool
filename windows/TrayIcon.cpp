@@ -1,6 +1,7 @@
 #include "pch.h"
 
 #include "TrayIcon.h"
+#include "Microphone.h"
 
 #include <algorithm>
 #include <gdiplus.h>
@@ -299,6 +300,13 @@ void TrayIcon::ShowContextMenu()
     }
 
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    if (MonitorMic::Enabled()) {
+        auto status = MonitorMic::Status();
+        AppendMenuW(menu, MF_STRING | MF_DISABLED, 0, status.c_str());
+        AppendMenuW(menu, MF_STRING, 7, L"停止接收机身麦克风");
+    } else {
+        AppendMenuW(menu, MF_STRING, 8, L"连接机身麦克风…");
+    }
     AppendMenuW(menu, MF_STRING, 6, L"虚拟遥控器…");
     AppendMenuW(menu, MF_STRING, 5, L"预设组管理…");
     AppendMenuW(menu, MF_STRING, 3, L"设置…");

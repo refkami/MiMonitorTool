@@ -1,0 +1,64 @@
+name: Monitor microphone integration
+on:
+  push:
+    branches: ['feature/monitor-microphone']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: monitor-mic-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  companion:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Exercise installers and audio interop
+        run: |
+          python3 tests/check_install.py
+          python3 tests/check_mic.py
+      - name: Build integrated companion with disposable test signing
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0"
+          ./android/build-apk.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mic-companion
+          path: android/build/GProControlBLE.apk
+          retention-days: 7
+          if-no-files-found: error
+  desktop:
+    needs: companion
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build WinUI x64
+        shell: pwsh
+        run: ./windows/build.ps1
+      - uses: actions/download-artifact@v4
+        with:
+          name: mic-companion
+          path: windows/build/Release/Assets
+      - name: Bundle ADB from runner SDK and package
+        shell: pwsh
+        run: |
+          foreach ($file in @('adb.exe', 'AdbWinApi.dll', 'AdbWinUsbApi.dll')) {
+            Copy-Item "$env:ANDROID_HOME/platform-tools/$file" windows/build/Release/Assets/
+          }
+          ./windows/package.ps1 -Version '1.2.2-mic.1'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GProControl-mic-Windows-x64
+          path: windows/dist/*
+          retention-days: 7
+          if-no-files-found: error

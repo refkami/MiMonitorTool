@@ -85,6 +85,7 @@ private:
 
     // Connection Tab
     winrt::Microsoft::UI::Xaml::Controls::ComboBox m_mode{ nullptr };
+    winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer m_micTimer{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::StackPanel m_lanSection{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::TextBox m_lanAddressField{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::Button m_discoverLanBtn{ nullptr };

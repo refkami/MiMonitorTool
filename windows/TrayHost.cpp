@@ -6,6 +6,7 @@
 #include "Hotkeys.h"
 #include "Log.h"
 #include "TrayIcon.h"
+#include "Microphone.h"
 #include "TrayProtocol.h"
 #include "VolumeKeys.h"
 
@@ -72,6 +73,11 @@ namespace
                     case 3: Show(View::Settings); break;
                     case 5: Show(View::SettingsPresets); break;
                     case 6: Show(View::Remote); break;
+                    case 7: MonitorMic::Disable(); Changed(); break;
+                    case 8:
+                        if (!MonitorMic::Enable(Config::LanAddress().value_or(L""), L"")) Show(View::Settings);
+                        Changed();
+                        break;
                     case 4: PostQuitMessage(0); break;
                     }
                 },
@@ -112,6 +118,7 @@ namespace
             if (PreviewEnabled(L"GPRO_NO_AUTO_HIDE")) Show(View::Panel);
             if (PreviewEnabled(L"GPRO_PREVIEW_SETTINGS")) Show(View::Settings);
 
+            MonitorMic::Receiver microphone;
             MSG msg{};
             while (GetMessageW(&msg, nullptr, 0, 0) > 0)
             {
@@ -420,6 +427,7 @@ namespace
                 tooltip += Config::DeviceAddress().value_or(L"");
                 if (snap.online) tooltip += L" · " + state->CurrentSourceName();
             }
+            if (MonitorMic::Enabled()) tooltip += L" · " + MonitorMic::Status();
             tray.SetVisualState(visual, tooltip);
             QueuePublish();
         }
