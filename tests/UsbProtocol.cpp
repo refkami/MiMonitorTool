@@ -2,6 +2,9 @@
 #define GPRO_USB_TEST
 #include "../windows/usbmic/Bridge.h"
 #include <cassert>
+#include <cstdlib>
+#undef assert
+#define assert(expr) do { if(!(expr)) { std::fprintf(stderr,"Line %d failed: %s, WSA %d\n",__LINE__,#expr,WSAGetLastError());std::exit(1); } }while(0)
 namespace GProUsb {
 struct Probe {
     static void run() {
@@ -19,6 +22,11 @@ struct Probe {
         assert(!connect(peer.s,reinterpret_cast<sockaddr*>(&addr),len));
         b.client.s=accept(listener.s,nullptr,nullptr);
         assert(b.client.s!=INVALID_SOCKET);
+        DWORD timeout=3000;
+        assert(!setsockopt(peer.s,SOL_SOCKET,SO_RCVTIMEO,(char*)&timeout,sizeof(timeout)));
+        assert(!setsockopt(peer.s,SOL_SOCKET,SO_SNDTIMEO,(char*)&timeout,sizeof(timeout)));
+        BOOL one=TRUE;
+        for(auto s : {peer.s,b.client.s})assert(!setsockopt(s,IPPROTO_TCP,TCP_NODELAY,(char*)&one,sizeof(one)));
         b.bus="1-9";
         b.worker=std::thread([&]{try{b.serve();}catch(...){b.dead=true;shutdown(b.client.s,SD_BOTH);}});
         auto exchange=[&](Bytes req,int length){
