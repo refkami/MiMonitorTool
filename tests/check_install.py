@@ -12,7 +12,10 @@ for line in Path("tests/assets.sha256").read_text().splitlines():
 
 manifest = ET.parse("android/AndroidManifest.xml")
 attr = "{http://schemas.android.com/apk/res/android}"
-assert manifest.getroot().get(attr+"versionName") == Path("windows/VERSION.txt").read_text().strip()
+desktop_version = Path("windows/VERSION.txt").read_text().strip()
+# The Windows USB build keeps the paired mic.3 companion and wire protocol.
+expected_apk = {"1.2.2-usb.1": "1.2.2-mic.3"}.get(desktop_version, desktop_version)
+assert manifest.getroot().get(attr+"versionName") == expected_apk
 assert all(x.get(attr+"name") != "android.permission.WRITE_SECURE_SETTINGS" for x in manifest.findall("uses-permission"))
 assert any(x.get(attr+"name") == ".MainActivity$TokenReceiver" and
            x.get(attr+"permission") == "android.permission.WRITE_SECURE_SETTINGS"

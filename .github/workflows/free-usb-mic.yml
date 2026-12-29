@@ -25,8 +25,7 @@ jobs:
           UsbQueue.exe || exit /b 1
           cl /EHsc /std:c++17 tests\UsbAttach.cpp || exit /b 1
           powershell -NoProfile -Command "Start-Service AudioEndpointBuilder; Start-Service Audiosrv"
-          powershell -NoProfile -Command "Get-Process -Id $PID | Select SessionId; Get-Process explorer -ErrorAction SilentlyContinue | Select SessionId; foreach ($r in @('HKCU:','HKLM:')) { Get-ItemProperty ($r + '\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone') -ErrorAction SilentlyContinue | Format-List Value,PSPath }"
-          UsbAttach.exe
+          powershell -NoProfile -File tests\UsbCapture.ps1
   desktop:
     permissions:
       contents: read
@@ -66,7 +65,7 @@ jobs:
           foreach ($file in @('adb.exe', 'AdbWinApi.dll', 'AdbWinUsbApi.dll')) {
             Copy-Item "$env:ANDROID_HOME/platform-tools/$file" windows/build/Release/Assets/
           }
-          ./windows/package.ps1 -Version '1.2.2-usb.1' -UsbMicrophone
+          ./windows/package.ps1 -UsbMicrophone
       - name: Verify Windows executable and exact companion in packaged ZIP
         run: python tests/check_bundle.py windows/build/Release/Assets/GProControlBLE.apk "45bf0dec6f0175b3815ae3bb19a771720e7b69a25e719e75074d4be38b91beb6"
       - uses: actions/upload-artifact@v4
