@@ -42,12 +42,13 @@ static bool verify(GProUsb::Bridge& b,bool exclusive) {
     std::array<unsigned char,960> source{};
     for (size_t i=0;i<480;++i)source[2*i+1]=(i%48<24)?32:224;
     CHECK_AUDIO(client->Start());
+    GProUsb::PacketTimer timer;
     auto start=GProUsb::Clock::now();
     int sent=0,state=0;
     unsigned n=0,loud=0,edges=0;
     for(int i=0;i<600 && b.valid() && n<144000;i++) {
         if(b.requested()){ b.Push(source); ++sent; }
-        std::this_thread::sleep_until(start+std::chrono::milliseconds(10*(i+1)));
+        timer.wait(start+std::chrono::milliseconds(10*(i+1)));
         UINT32 frames=0;
         CHECK_AUDIO(stream->GetNextPacketSize(&frames));
         while(frames && n<144000){

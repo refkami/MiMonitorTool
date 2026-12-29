@@ -36,6 +36,25 @@ struct Child {
     PROCESS_INFORMATION pi{};
     ~Child(){if(pi.hThread) CloseHandle(pi.hThread);if(pi.hProcess) CloseHandle(pi.hProcess);}
 };
+// The default Windows sleep quantum can exceed a 10 ms audio request.
+// Keep timing local to the streaming thread, without changing system timer resolution.
+class PacketTimer {
+    HANDLE timer=CreateWaitableTimerExW(nullptr,nullptr,CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+                                        TIMER_MODIFY_STATE|SYNCHRONIZE);
+public:
+    PacketTimer() { if(!timer)throw failed; }
+    PacketTimer(const PacketTimer&)=delete;
+    PacketTimer& operator=(const PacketTimer&)=delete;
+    ~PacketTimer(){ CloseHandle(timer); }
+    void wait(Clock::time_point deadline) {
+        auto ticks=std::chrono::duration_cast<std::chrono::duration<long long,std::ratio<1,10000000>>>(deadline-Clock::now()).count();
+        if(ticks<=0)return;
+        LARGE_INTEGER relative{};
+        relative.QuadPart=-ticks;
+        if(!SetWaitableTimer(timer,&relative,0,nullptr,nullptr,FALSE) ||
+           WaitForSingleObject(timer,1500)!=WAIT_OBJECT_0)throw failed;
+    }
+};
 class Bridge {
 #ifdef GPRO_USB_TEST
     friend struct Probe;
@@ -97,6 +116,7 @@ class Bridge {
         auto reply=imported(bus);
         transfer(reply.data(),reply.size(),true);
         Device dev;
+        PacketTimer timer;
         auto due=Clock::now();
         Bytes msg,payload,iso;
         while(!done){
@@ -134,7 +154,7 @@ class Bridge {
                 if(now>due+std::chrono::milliseconds(10))due=now;
                 due+=std::chrono::milliseconds(count);
                 last=GetTickCount64();
-                if(due>now)std::this_thread::sleep_until(due);
+                timer.wait(due);
                 put(msg.data()+24,actual);put(msg.data()+28,get(h+28));put(msg.data()+32,count);
                 msg.resize(48+actual);
                 queue.pull(msg.data()+48,actual);

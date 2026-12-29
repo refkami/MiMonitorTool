@@ -71,7 +71,7 @@ struct Probe {
         auto ms=std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now()-started).count();
         printf("Stream: %lld ms for 3010 ms of audio\n",ms);
         fflush(stdout);
-        assert(ms>=2950 && ms<6000);
+        assert(ms>=2950 && ms<3300);
         puts("PASS: 3010 USB/IP isochronous packets, byte-exact PCM and release");
     }
 };
@@ -83,6 +83,6 @@ int main(){
     GProUsb::Probe::run();
     auto ms=std::chrono::duration_cast<std::chrono::milliseconds>(GProUsb::Clock::now()-started).count();
     printf("Including idle shutdown: %lld ms\n",ms);
-    assert(ms<8000);
+    assert(ms<4000);
     WSACleanup();
 }
