@@ -638,7 +638,7 @@ final class AppState: ObservableObject {
             return
         }
         let hostOnly = String(normalizedAdb.split(separator: ":").first ?? "")
-        let token = Config.bleToken.isEmpty ? Device.generateRandomToken() : Config.bleToken
+        let token = (Config.bleToken.isEmpty || Config.bleToken == "GProControlBLE") ? Device.generateRandomToken() : Config.bleToken
         installingCompanion = true
         installStatus = "正在准备安装..."
 
@@ -651,13 +651,16 @@ final class AppState: ObservableObject {
                 self.installingCompanion = false
                 switch result {
                 case .success:
-                    Config.bleToken = token
+                    guard Config.saveToken(token) else {
+                        self.installStatus = "配对已写入显示器，本机钥匙串保存失败"
+                        return
+                    }
                     Config.adbAddress = normalizedAdb
                     if let lanEp = Config.normalizeLan(hostOnly) {
                         Config.lanAddress = lanEp
                     }
                     Config.connectionMode = .lan
-                    self.installStatus = "安装成功！随机 Token 已同步，正在局域网连接..."
+                    self.installStatus = "安装成功！配对码已写入，正在局域网连接..."
                     self.reconnect()
                 case .failure(let err):
                     self.installStatus = err.localizedDescription

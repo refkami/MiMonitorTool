@@ -1333,6 +1333,12 @@ void AppState::InstallCompanionApp(std::wstring const& adbAddress)
     if (token.empty() || token == L"GProControlBLE")
         token = Device::GenerateRandomToken(10);
 
+    if (token.empty())
+    {
+        m_installStatus = L"无法生成安全配对码，安装已取消";
+        Notify();
+        return;
+    }
     m_installingCompanion = true;
     m_installStatus = L"正在准备通过 ADB 安装伴侣 App…";
     Notify();
@@ -1363,12 +1369,15 @@ void AppState::InstallCompanionApp(std::wstring const& adbAddress)
             {
                 auto colon = normalizedAdb.find(L':');
                 std::wstring host = colon == std::wstring::npos ? normalizedAdb : normalizedAdb.substr(0, colon);
-                Config::SetLanAddress(host + L":27892");
-                Config::SetBleToken(token);
-                if (Config::Mode() == Config::ConnectionMode::Adb)
-                    Config::SetMode(Config::ConnectionMode::Lan);
-                self->m_installStatus = L"安装成功！已自动同步随机 Token：" + token;
-                self->ShowActionHud(L"伴侣 App 安装成功", L"已同步随机 Token 并启动服务");
+                if (!Config::SetBleToken(token) || !Config::SetLanAddress(host + L":27892") ||
+                    (Config::Mode() == Config::ConnectionMode::Adb && !Config::SetMode(Config::ConnectionMode::Lan)))
+                {
+                    self->m_installStatus = L"显示器已配置，本机保存失败，请从显示器查看配对码";
+                    self->Notify();
+                    return;
+                }
+                self->m_installStatus = L"已安装并写入配对码，连接状态请看面板";
+                self->ShowActionHud(L"伴侣 App 已安装", L"等待设备连接");
                 self->DeviceChanged();
             }
             else

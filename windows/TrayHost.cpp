@@ -571,7 +571,6 @@ int RunTray()
         return window ? 0 : 1;
     }
     int result = TrayHost().Run();
-    Adb::KillBundledServer();
     CloseHandle(instance);
     return result;
 }

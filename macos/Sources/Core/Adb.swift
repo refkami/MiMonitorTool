@@ -71,11 +71,6 @@ final class Adb {
         return bin == bundled
     }
 
-    static func killBundledServer() {
-        guard usesBundledBinary(), let bin = binary() else { return }
-        _ = run(bin, ["kill-server"], timeout: 2)
-    }
-
     private static func run(_ path: String, _ args: [String], timeout: TimeInterval = 5) -> (code: Int32, out: String) {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: path)

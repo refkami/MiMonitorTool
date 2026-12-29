@@ -1,0 +1,39 @@
+#include <cassert>
+#include <functional>
+#include <optional>
+#include <regex>
+#include <string>
+using std::wstring;
+int failure;
+wstring FindAsset(wstring name){return failure==2 ? L"" : name;}
+namespace Config {std::string WideToUtf8(wstring s){return {s.begin(),s.end()};}}
+namespace Adb {
+bool Binary(){return failure!=1;}
+bool ConnectTo(wstring){return failure!=3;}
+bool InstallApkOn(wstring,wstring){return failure!=4;}
+std::optional<wstring> ShellOn(wstring,wstring cmd,int=5000){
+    if(cmd.find(L"pm grant")==0 && failure==5) return {};
+    if(cmd.find(L"cmd deviceidle")==0 && failure==6) return {};
+    if(cmd.find(L"am broadcast")==0){
+        assert(cmd.find(L"token_hex 616263")!=wstring::npos);
+        if(failure==7) return {};
+        if(failure==8) return L"Broadcast completed: result=0";
+        if(failure==9) return L"Broadcast completed: result=-10";
+        return L"Broadcast completed: result=-1";
+    }
+    if(cmd.find(L"am start")==0){
+        if(failure==10) return {};
+        if(failure==11) return L"Status: timeout";
+        return L"Status: ok";
+    }
+    return L"";
+}
+}
+// INSERT_ROUTINE
+int main(){
+    for(failure=0; failure<12; ++failure){
+        wstring err;
+        assert(InstallCompanionApp(L"mock",L"abc",{},err)==(failure==0));
+        assert(err.empty()==(failure==0));
+    }
+}

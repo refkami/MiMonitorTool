@@ -1,4 +1,5 @@
 import Foundation
+import Security
 
 enum ConnectionMode: String, CaseIterable, Identifiable {
     case lan = "lan"
@@ -48,9 +49,36 @@ enum Config {
         }
     }
 
+    private static var tokenQuery: [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: "GProControl.monitor",
+         kSecAttrAccount as String: bleTokenKey]
+    }
+
+    static func saveToken(_ value: String) -> Bool {
+        guard !value.isEmpty, value != "GProControlBLE" else { return false }
+        var query = tokenQuery
+        let payload = [kSecValueData as String: Data(value.utf8)]
+        var status = SecItemUpdate(query as CFDictionary, payload as CFDictionary)
+        if status == errSecItemNotFound {
+            query[kSecValueData as String] = Data(value.utf8)
+            status = SecItemAdd(query as CFDictionary, nil)
+        }
+        guard status == errSecSuccess else { return false }
+        UserDefaults.standard.removeObject(forKey: bleTokenKey)
+        return true
+    }
+
     static var bleToken: String {
-        get { UserDefaults.standard.string(forKey: bleTokenKey) ?? "" }
-        set { UserDefaults.standard.set(newValue, forKey: bleTokenKey) }
+        var query = tokenQuery
+        query[kSecReturnData as String] = true
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound, let old = UserDefaults.standard.string(forKey: bleTokenKey) {
+            return saveToken(old) ? old : ""
+        }
+        guard status == errSecSuccess, let data = result as? Data else { return "" }
+        return String(data: data, encoding: .utf8) ?? ""
     }
 
     static var blePeripheralUUID: UUID? {

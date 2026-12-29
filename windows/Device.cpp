@@ -839,15 +839,6 @@ std::wstring Device::GenerateRandomToken(size_t length)
         }
         CryptReleaseContext(prov, 0);
     }
-    if (out.size() < length)
-    {
-        auto seed = static_cast<uint64_t>(GetTickCount64()) ^ (static_cast<uint64_t>(GetCurrentProcessId()) << 16);
-        while (out.size() < length)
-        {
-            seed = seed * 6364136223846793005ULL + 1442695040888963407ULL;
-            out.push_back(kAlphabet[(seed >> 33) % kAlphabetLen]);
-        }
-    }
     return out;
 }
 
@@ -888,39 +879,23 @@ bool Device::InstallCompanionApp(
         return false;
     }
 
-    report(L"3/5 正在部署底层控制组件…");
-    auto deployJarOn = [&](std::wstring const& jarName, std::wstring const& remotePath) {
-        auto local = FindAsset(jarName);
-        if (local.empty()) return false;
-        std::wstring staged = std::wstring(L"/sdcard/") + jarName;
-        if (!Adb::PushTo(adbAddress, local, staged)) return false;
-        return Adb::TvServiceRunChainedOn(adbAddress, {
-            { L"mkdir", L"-p", kCacheDir },
-            { L"cp", staged, remotePath },
-            { L"chmod", L"644", remotePath }
-        }, 5000).has_value();
-    };
-    deployJarOn(L"MtkDirectTool.jar", kMtkJarPath);
-    deployJarOn(L"VolDirectTool.jar", kVolJarPath);
-    deployJarOn(L"ColorfulLedTool.jar", kLedJarPath);
-
-    report(L"4/5 正在授予权限与后台保活白名单…");
+    // The APK contains its own runtime assets. Its service stages and retries them.
+    report(L"3/5 正在授予蓝牙与通知权限…");
     constexpr wchar_t kPkg[] = L"com.gprocontrol.ble";
-    constexpr wchar_t kAcc[] = L"com.gprocontrol.ble/com.gprocontrol.ble.KeepAliveAccessibilityService";
-    Adb::ShellOn(adbAddress, std::wstring(L"pm grant ") + kPkg + L" android.permission.BLUETOOTH_ADVERTISE");
-    Adb::ShellOn(adbAddress, std::wstring(L"pm grant ") + kPkg + L" android.permission.BLUETOOTH_CONNECT");
-    Adb::ShellOn(adbAddress, std::wstring(L"pm grant ") + kPkg + L" android.permission.BLUETOOTH_SCAN");
-    Adb::ShellOn(adbAddress, std::wstring(L"pm grant ") + kPkg + L" android.permission.POST_NOTIFICATIONS");
-    Adb::ShellOn(adbAddress, std::wstring(L"cmd deviceidle whitelist +") + kPkg);
-
-    auto enabled = Adb::ShellOn(adbAddress, L"settings get secure enabled_accessibility_services").value_or(L"");
-    if (enabled == L"null") enabled.clear();
-    if (enabled.find(kAcc) == std::wstring::npos && enabled.find(L"com.gprocontrol.ble/.KeepAliveAccessibilityService") == std::wstring::npos)
+    for (auto permission : { L"BLUETOOTH_ADVERTISE", L"BLUETOOTH_CONNECT", L"BLUETOOTH_SCAN", L"POST_NOTIFICATIONS" })
     {
-        std::wstring next = enabled.empty() ? std::wstring(kAcc) : (enabled + L":" + kAcc);
-        Adb::ShellOn(adbAddress, L"settings put secure enabled_accessibility_services '" + next + L"'");
+        if (!Adb::ShellOn(adbAddress, std::wstring(L"pm grant ") + kPkg + L" android.permission." + permission))
+        {
+            outError = std::wstring(L"授权失败：") + permission;
+            return false;
+        }
     }
-    Adb::ShellOn(adbAddress, L"settings put secure accessibility_enabled 1");
+    report(L"4/5 正在配置后台保活白名单…");
+    if (!Adb::ShellOn(adbAddress, std::wstring(L"cmd deviceidle whitelist +") + kPkg))
+    {
+        outError = L"添加后台白名单失败";
+        return false;
+    }
 
     report(L"5/5 正在同步随机配对 Token 并启动服务…");
     std::string tokenUtf8 = Config::WideToUtf8(token);
@@ -932,12 +907,19 @@ bool Device::InstallCompanionApp(
         tokenHex.push_back(kHex[(c >> 4) & 0xF]);
         tokenHex.push_back(kHex[c & 0xF]);
     }
-    Adb::ShellOn(adbAddress,
-        L"am broadcast -a com.gprocontrol.ble.ACTION_SET_TOKEN "
-        L"-n 'com.gprocontrol.ble/.MainActivity$TokenReceiver' "
-        L"--es token_hex " + tokenHex + L" --ez lan_enabled true --ez ble_enabled true");
-    Adb::ShellOn(adbAddress, std::wstring(L"am start -n ") + kPkg + L"/.MainActivity");
-    if (Config::Mode() != Config::ConnectionMode::Adb)
-        Adb::KillBundledServer();
+    auto result = Adb::ShellOn(adbAddress,
+        L"am broadcast --include-stopped-packages -a com.gprocontrol.ble.ACTION_SET_TOKEN "
+        L"-n 'com.gprocontrol.ble/.MainActivity$TokenReceiver' --es token_hex " + tokenHex);
+    if (!result || !std::regex_search(*result, std::wregex(LR"(Broadcast completed: result=-1([,\s]|$))")))
+    {
+        outError = L"未收到显示器的配对确认";
+        return false;
+    }
+    auto launch = Adb::ShellOn(adbAddress, std::wstring(L"am start -W -n ") + kPkg + L"/.MainActivity", 15000);
+    if (!launch || launch->find(L"Status: ok") == std::wstring::npos)
+    {
+        outError = L"配对已写入，但应用启动未确认，请在显示器查看配对码";
+        return false;
+    }
     return true;
 }

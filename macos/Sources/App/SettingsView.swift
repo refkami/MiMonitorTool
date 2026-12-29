@@ -293,14 +293,20 @@ struct SettingsView: View {
                 return
             }
             Config.lanAddress = ep
-            Config.bleToken = token
+            guard Config.saveToken(token) else {
+                errorMsg = "无法保存配对码，请检查钥匙串权限或重置旧默认码"
+                return
+            }
             Config.connectionMode = .lan
         case .bluetooth:
             guard CompanionProtocol.Command.auth(token).encodeLine() != nil else {
                 errorMsg = "Token 需为 1–113 字节且不含控制字符。"
                 return
             }
-            Config.bleToken = token
+            guard Config.saveToken(token) else {
+                errorMsg = "无法保存配对码，请检查钥匙串权限或重置旧默认码"
+                return
+            }
             Config.connectionMode = .bluetooth
         case .adb:
             guard let ep = Config.normalizeAdb(adbAddress) else {

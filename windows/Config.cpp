@@ -1,5 +1,8 @@
 #include "pch.h"
 
+#include <wincrypt.h>
+#include <vector>
+#pragma comment(lib, "Crypt32.lib")
 #include "Config.h"
 #include "Util.h"
 
@@ -147,8 +150,42 @@ bool Config::SetMode(ConnectionMode mode)
     return WriteString(L"ConnectionMode", value);
 }
 
-std::wstring Config::BleToken() { return ReadString(L"BleToken").value_or(L"GProControlBLE"); }
-bool Config::SetBleToken(std::wstring const& token) { return WriteString(L"BleToken", token); }
+std::wstring Config::BleToken()
+{
+    DWORD size = 0;
+    auto status = RegGetValueW(HKEY_CURRENT_USER, kRegistryPath, L"ProtectedToken", RRF_RT_REG_BINARY,
+                               nullptr, nullptr, &size);
+    if (status == ERROR_FILE_NOT_FOUND || status == ERROR_PATH_NOT_FOUND)
+    {
+        auto old = ReadString(L"BleToken");
+        if (!old || *old == L"GProControlBLE") return {};
+        return SetBleToken(*old) ? *old : std::wstring{};
+    }
+    if (status != ERROR_SUCCESS || !size || size > 8192) return {};
+    std::vector<BYTE> bytes(size);
+    if (RegGetValueW(HKEY_CURRENT_USER, kRegistryPath, L"ProtectedToken", RRF_RT_REG_BINARY,
+                     nullptr, bytes.data(), &size) != ERROR_SUCCESS) return {};
+    DATA_BLOB input{size, bytes.data()}, output{};
+    if (!CryptUnprotectData(&input, nullptr, nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &output))
+        return {};
+    std::wstring value(reinterpret_cast<wchar_t*>(output.pbData), output.cbData / sizeof(wchar_t));
+    SecureZeroMemory(output.pbData, output.cbData);
+    LocalFree(output.pbData);
+    return value;
+}
+
+bool Config::SetBleToken(std::wstring const& token)
+{
+    if (token.empty() || token == L"GProControlBLE" || token.size() > 113) return false;
+    DATA_BLOB input{static_cast<DWORD>(token.size() * sizeof(wchar_t)),
+                    reinterpret_cast<BYTE*>(const_cast<wchar_t*>(token.data()))}, output{};
+    if (!CryptProtectData(&input, nullptr, nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &output))
+        return false;
+    auto status = RegSetKeyValueW(HKEY_CURRENT_USER, kRegistryPath, L"ProtectedToken", REG_BINARY,
+                                  output.pbData, output.cbData);
+    LocalFree(output.pbData);
+    return status == ERROR_SUCCESS && WriteString(L"BleToken", std::nullopt);
+}
 
 std::optional<Config::BlePeer> Config::RememberedBlePeer()
 {

@@ -9,9 +9,7 @@ enum Device {
 
     static func generateRandomToken(length: Int = 10) -> String {
         let alphabet = Array("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
-        var bytes = [UInt8](repeating: 0, count: length)
-        _ = SecRandomCopyBytes(kSecRandomDefault, length, &bytes)
-        return String(bytes.map { alphabet[Int($0) % alphabet.count] })
+        return String((0..<length).map { _ in alphabet.randomElement()! })
     }
 
     static func findResource(_ name: String, ext: String) -> String? {
@@ -216,42 +214,29 @@ enum Device {
             return fail("APK 安装失败，请检查显示器屏幕是否弹出授权提示")
         }
 
-        onProgress("正在部署底层控制组件...")
-        deployJarsOn(adbAddress)
-
-        onProgress("正在授予权限与保活白名单...")
+        // The APK stages its bundled runtime assets when the service starts.
+        onProgress("正在授权并配置后台白名单...")
         let pkg = "com.gprocontrol.ble"
-        let perms = [
-            "android.permission.BLUETOOTH_ADVERTISE",
-            "android.permission.BLUETOOTH_CONNECT",
-            "android.permission.BLUETOOTH_SCAN",
-            "android.permission.POST_NOTIFICATIONS",
-            "android.permission.WRITE_SECURE_SETTINGS",
-        ]
-        for p in perms {
-            _ = Adb.shellOn(adbAddress, "pm grant \(pkg) \(p)")
+        for permission in ["BLUETOOTH_ADVERTISE", "BLUETOOTH_CONNECT", "BLUETOOTH_SCAN", "POST_NOTIFICATIONS"] {
+            guard Adb.shellOn(adbAddress, "pm grant \(pkg) android.permission.\(permission)") != nil else {
+                return fail("授权失败：\(permission)")
+            }
         }
-        _ = Adb.shellOn(adbAddress, "cmd deviceidle whitelist +\(pkg)")
-
-        let acc = "\(pkg)/\(pkg).KeepAliveAccessibilityService"
-        let existingAcc = Adb.shellOn(adbAddress, "settings get secure enabled_accessibility_services") ?? ""
-        if !existingAcc.contains(acc) {
-            let next = (existingAcc.isEmpty || existingAcc == "null") ? acc : "\(existingAcc):\(acc)"
-            _ = Adb.shellOn(adbAddress, "settings put secure enabled_accessibility_services \(shellQuote(next))")
-            _ = Adb.shellOn(adbAddress, "settings put secure accessibility_enabled 1")
+        guard Adb.shellOn(adbAddress, "cmd deviceidle whitelist +\(pkg)") != nil else {
+            return fail("添加后台白名单失败")
         }
-
-        onProgress("正在写入随机安全 Token 并启动服务...")
-        _ = Adb.shellOn(
-            adbAddress,
-            "am start-foreground-service -n \(pkg)/\(pkg).BleControlService " +
-            "-a \(pkg).ACTION_CONFIGURE --es token \(shellQuote(token)) --ez lan_enabled true --ez ble_enabled true"
-        )
-        _ = Adb.shellOn(adbAddress, "am start -n \(pkg)/\(pkg).MainActivity")
-        if Config.connectionMode != .adb {
-            Adb.killBundledServer()
+        onProgress("正在确认配对并启动服务...")
+        let hex = token.utf8.map { String(format: "%02x", $0) }.joined()
+        let command = "am broadcast --include-stopped-packages -a \(pkg).ACTION_SET_TOKEN " +
+            "-n '\(pkg)/.MainActivity$TokenReceiver' --es token_hex \(hex)"
+        guard let reply = Adb.shellOn(adbAddress, command),
+              reply.range(of: #"Broadcast completed: result=-1([,\s]|$)"#, options: .regularExpression) != nil else {
+            return fail("未收到显示器的配对确认")
         }
-
+        guard let launch = Adb.shellOn(adbAddress, "am start -W -n \(pkg)/.MainActivity", timeout: 15),
+              launch.contains("Status: ok") else {
+            return fail("配对已写入，但应用启动未确认，请在显示器查看配对码")
+        }
         onProgress("安装完成，正在自动连接...")
         return .success(())
     }

@@ -7,13 +7,6 @@ struct GProControlApp: App {
 
     init() {
         NSApplication.shared.setActivationPolicy(.accessory)
-        NotificationCenter.default.addObserver(
-            forName: NSApplication.willTerminateNotification,
-            object: nil,
-            queue: .main
-        ) { _ in
-            Adb.killBundledServer()
-        }
     }
 
     var body: some Scene {

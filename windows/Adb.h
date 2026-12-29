@@ -14,7 +14,6 @@ namespace Adb
 {
     std::optional<std::wstring> Binary();
     bool UsesBundledBinary();
-    void KillBundledServer();
     void InvalidateBinary();
     ProcResult Run(std::wstring const& executable, std::vector<std::wstring> const& arguments, int timeoutMs = 5000);
     std::optional<ProcResult> Exec(std::vector<std::wstring> const& arguments, int timeoutMs = 5000);
