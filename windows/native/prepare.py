@@ -22,7 +22,7 @@ change('Main/minwavert.cpp',('new (PoolFlags, MINWAVERT_POOLTAG)', 'new (POOL_FL
        ('pWaveHelper->AddRef();','''if (IsEqualGUIDAligned(*PropertyRequest->PropertyItem->Set, GProMicSet))
         return pWaveHelper->bridge.property(PropertyRequest);
     pWaveHelper->AddRef();'''))
-table='SIMPLEAUDIOSAMPLE_PROPERTY_ITEM PropertiesMicArrayWaveFilter[] =\n{'
+table='static\nSIMPLEAUDIOSAMPLE_PROPERTY_ITEM PropertiesMicArrayWaveFilter[] =\n{'
 items = ''.join('    {{&GProMicSet, GPro%s, KSPROPERTY_TYPE_%s, PropertyHandler_WaveFilter},0,0,NULL,NULL,NULL,NULL,0},\n' % x
                 for x in [('Demand','GET'),('Pcm','SET'),('Flush','SET')])
 change('Filters/micarraywavtable.h',(table,'#include "Format.h"\n'+table+'\n'+items))
@@ -62,6 +62,5 @@ s=re.sub('(?i)simpleaudiosample','GProMic',s)
 s=re.sub('(?m)^DriverVer.*','DriverVer=06/01/2026,1.0.0.1',s)
 s=re.sub('(?m)^([^=\n]*(?:DeviceDesc|SvcDesc|szPname|CustomName))=("[^"]*"| "[^"]*")$',r'\1="Redmi G Pro 27U Microphone"',s)
 s=re.sub('TODO-Set-[A-Za-z]+','GProControl contributors',s)
-print('INF', repr(s[:260]))
 assert 'ROOT\\GProMic' in s and 'Speaker' not in s and 'GProMic.sys' in s
 (root/'GProMic.inf').write_text(s+'\n',encoding='utf-16')

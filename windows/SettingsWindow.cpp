@@ -302,7 +302,7 @@ StackPanel SettingsWindow::BuildConnectionTab()
     StackPanel micPanel;
     micPanel.Spacing(6);
     TextBlock micHelp;
-    micHelp.Text(L"机身麦克风 · 在显示器伴侣中开启后，配对电脑会持续接收声音。请使用已保存的局域网地址，Windows 输入选择 CABLE Output。");
+    micHelp.Text(L"机身麦克风 · 原生驱动按录音请求接收，输入选 Redmi G Pro 27U Microphone。未安装原生驱动时，已安装的 VB-CABLE 会持续接收，输入选 CABLE Output。");
     micHelp.TextWrapping(TextWrapping::Wrap);
     micHelp.FontSize(12);
     micPanel.Children().Append(micHelp);
@@ -323,7 +323,7 @@ StackPanel SettingsWindow::BuildConnectionTab()
     Button connectMic, stopMic, driverMic;
     connectMic.Content(box_value(L"连接麦克风"));
     stopMic.Content(box_value(L"停止接收"));
-    driverMic.Content(box_value(L"VB-CABLE 官网"));
+    driverMic.Content(box_value(L"兼容声卡官网"));
     TextBlock micStatus;
     micStatus.TextWrapping(TextWrapping::Wrap);
     micStatus.Text(hstring(MonitorMic::Status()));

@@ -31,3 +31,20 @@ jobs:
           path: windows/build/native/out/
           if-no-files-found: error
           retention-days: 14
+  receiver:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - name: Verify Git revision
+        shell: bash
+        run: |
+          git clone --single-branch --depth 1 --branch "$GITHUB_REF_NAME" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" .
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Compile installer helper and run Windows audio tests
+        shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          cl /EHsc /MT /std:c++17 windows\native\Setup.cpp /Fe:GProMicSetup.exe || exit /b 1
+          python tests/check_mic.py
+      - name: Compile complete desktop
+        run: ./windows/build.ps1

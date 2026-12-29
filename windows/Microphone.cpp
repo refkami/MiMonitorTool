@@ -19,6 +19,7 @@
 #include <stdexcept>
 #include "Microphone.h"
 #include "MicWire.h"
+#include "native/Endpoint.h"
 #include "Config.h"
 
 #pragma comment(lib, "Bcrypt.lib")
@@ -35,7 +36,7 @@ constexpr wchar_t target[] = L"GProControl/MonitorMicrophone";
 constexpr wchar_t mode[] = L"MicGeneration";
 constexpr wchar_t state[] = L"MicState";
 constexpr wchar_t waiting[] = L"等待显示器开启麦克风或检查配对码";
-constexpr wchar_t noCable[] = L"未发现 VB-CABLE，未连接麦克风";
+constexpr wchar_t noCable[] = L"未安装原生麦克风驱动或兼容声卡，可先测试传输";
 constexpr wchar_t outputError[] = L"无法打开虚拟音频设备，正在重试";
 
 DWORD Generation() {
@@ -365,14 +366,36 @@ void MonitorMic::Receiver::Run() {
             auto host=address.substr(0,address.find(L':'));
             Secret secret;
             if (!ReadSecret(host,secret)) throw L"请为当前显示器重新配对麦克风";
+            NativeMic::Endpoint endpoint;
+            const bool native=endpoint.open();
             Cable cable;
-            cable.Open();
+            if (native) {
+                while (!endpoint.demand()) {
+                    Report(NativeMic::idle);
+                    retry=1500;
+                    if (stop || Generation()!=generation) throw waiting;
+                    Wake().Wait(200);
+                    if (stop || Generation()!=generation) throw waiting;
+                }
+            } else cable.Open();
             Aes aes;
             aes.Init(secret.bytes);
             Connection tcp{INVALID_SOCKET,generation,stop};
             tcp.Connect(host);
-            MicWire::Stream(tcp,aes,cable);
-        } catch (wchar_t const* error) { Report(error); }
+            if (native) {
+                struct Output {
+                    NativeMic::Endpoint& endpoint;
+                    void Push(Frame const& pcm) {
+                        endpoint.Push(pcm);
+                        Report(NativeMic::active);
+                    }
+                } output{endpoint};
+                MicWire::Stream(tcp,aes,output);
+            } else MicWire::Stream(tcp,aes,cable);
+        } catch (wchar_t const* error) {
+            Report(error);
+            if (error==NativeMic::idle) { retry=1500; continue; }
+        }
           catch (...) { Report(waiting); }
         if (stop) break;
         if (Generation()!=generation) { retry=1500; continue; }
