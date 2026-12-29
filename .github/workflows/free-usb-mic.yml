@@ -1,0 +1,19 @@
+name: Free USB microphone
+on:
+  push:
+    branches: ['feature/free-usb-microphone']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  signed-driver:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - name: Verify branch
+        shell: bash
+        run: |
+          git clone --single-branch --depth 1 --branch "$GITHUB_REF_NAME" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" .
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Verify Microsoft signatures on disposable runner
+        run: ./tests/UsbDriver.ps1
