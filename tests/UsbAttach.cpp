@@ -68,7 +68,7 @@ static bool verify(GProUsb::Bridge& b,bool exclusive) {
     puts("PASS: captured synthetic 1 kHz PCM through Windows recording API");
     return true;
 }
-int main() {
+int testCapture() {
     WSADATA ws{};
     if(WSAStartup(MAKEWORD(2,2),&ws))return 1;
     try {
@@ -76,9 +76,6 @@ int main() {
         GProUsb::Bridge b;
         b.open(GProUsb::clientPath(),stop);
         for(int i=0;i<100 && b.valid();++i)Sleep(100);
-        if (b.valid()) {
-            system("powershell -NoProfile -Command \"Get-PnpDevice -PresentOnly | Where-Object { $_.InstanceId -match 'VID_1209' -or $_.Class -eq 'AudioEndpoint' } | Format-Table -AutoSize Status,Class,FriendlyName,InstanceId\"");
-        }
         if(!b.valid()||!b.enumerated())return 2;
         puts("PASS: USBip imported the full audio configuration over loopback");
         CoInitializeEx(nullptr,COINIT_MULTITHREADED);
@@ -86,4 +83,15 @@ int main() {
         CoUninitialize();
     } catch(...) {printf("USB attach failed, error %lu\n",GetLastError());return 3;}
     WSACleanup();
+    return 0;
+}
+
+int main(){
+    int rc=testCapture();
+    printf("USB microphone test: %s (code %d)\n",rc?"FAILED":"PASS",rc);
+    if(!GetEnvironmentVariableW(L"GITHUB_ACTIONS",nullptr,0)){
+        puts("Press Enter to exit.");
+        getchar();
+    }
+    return rc;
 }

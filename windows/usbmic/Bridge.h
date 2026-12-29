@@ -37,6 +37,9 @@ struct Child {
     ~Child(){if(pi.hThread) CloseHandle(pi.hThread);if(pi.hProcess) CloseHandle(pi.hProcess);}
 };
 class Bridge {
+#ifdef GPRO_USB_TEST
+    friend struct Probe;
+#endif
     Sock client;
     std::atomic<bool> done{false},dead{false},ready{false};
     std::atomic<ULONGLONG> last{0};

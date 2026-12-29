@@ -1,0 +1,70 @@
+#define NOMINMAX
+#define GPRO_USB_TEST
+#include "../windows/usbmic/Bridge.h"
+#include <cassert>
+namespace GProUsb {
+struct Probe {
+    static void run() {
+        Sock listener,peer;
+        Bridge b;
+        sockaddr_in addr{};
+        addr.sin_family=AF_INET;
+        addr.sin_addr.s_addr=htonl(INADDR_LOOPBACK);
+        int len=sizeof(addr);
+        listener.s=socket(AF_INET,SOCK_STREAM,IPPROTO_TCP);
+        assert(!bind(listener.s,reinterpret_cast<sockaddr*>(&addr),len));
+        assert(!listen(listener.s,1));
+        assert(!getsockname(listener.s,reinterpret_cast<sockaddr*>(&addr),&len));
+        peer.s=socket(AF_INET,SOCK_STREAM,IPPROTO_TCP);
+        assert(!connect(peer.s,reinterpret_cast<sockaddr*>(&addr),len));
+        b.client.s=accept(listener.s,nullptr,nullptr);
+        assert(b.client.s!=INVALID_SOCKET);
+        b.bus="1-9";
+        b.worker=std::thread([&]{try{b.serve();}catch(...){b.dead=true;shutdown(b.client.s,SD_BOTH);}});
+        auto exchange=[&](Bytes req,int length){
+            assert(send(peer.s,(char*)req.data(),int(req.size()),0)==int(req.size()));
+            Bytes r(length);
+            assert(recv(peer.s,(char*)r.data(),length,MSG_WAITALL)==length);
+            return r;
+        };
+        Bytes login(40);
+        put(login.data(),0x01118003);
+        memcpy(login.data()+8,b.bus.c_str(),3);
+        assert(get(exchange(login,320).data())==0x01110003);
+        auto alt=[&](B value){
+            Bytes h(48);
+            put(h.data(),1);put(h.data()+32,0xffffffff);
+            h[40]=1;h[41]=11;h[42]=value;h[44]=1;
+            assert(!get(exchange(h,48).data()+20));
+        };
+        alt(1);
+        std::array<B,960> f{},expected{};
+        for(U n=0;n<301;n++){
+            Bytes h(48+160);
+            put(h.data(),1);put(h.data()+4,n+1);put(h.data()+12,1);put(h.data()+16,1);
+            put(h.data()+24,960);put(h.data()+32,10);
+            for(U i=0;i<10;i++){
+                put(h.data()+48+16*i,i*96);put(h.data()+52+16*i,96);
+            }
+            auto r=exchange(h,48+960+160);
+            assert(get(r.data())==3 && get(r.data()+4)==n+1 && !get(r.data()+20));
+            assert(get(r.data()+24)==960 && get(r.data()+32)==10);
+            assert(!memcmp(r.data()+48,expected.data(),960));
+            for(U i=0;i<10;i++)assert(get(r.data()+48+960+16*i+8)==96);
+            assert(b.requested());
+            expected=f;
+            for(U i=0;i<960;i++)f[i]=B((i*37+n*71)%251);
+            b.Push(f);
+        }
+        alt(0);
+        assert(!b.requested());
+        puts("PASS: 3010 USB/IP isochronous packets, byte-exact PCM and release");
+    }
+};
+}
+int main(){
+    WSADATA data{};
+    if(WSAStartup(MAKEWORD(2,2),&data))return 1;
+    GProUsb::Probe::run();
+    WSACleanup();
+}
