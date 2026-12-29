@@ -12,6 +12,7 @@
 #include <winrt/Microsoft.UI.Xaml.Controls.Primitives.h>
 
 #include "HdrMonitor.h"
+#include "Microphone.h"
 #include "PresetEngine.h"
 #include "TrayProtocol.h"
 
@@ -85,6 +86,7 @@ private:
 
     // Connection Tab
     winrt::Microsoft::UI::Xaml::Controls::ComboBox m_mode{ nullptr };
+    MonitorMic::Probe m_probe;
     winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer m_micTimer{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::StackPanel m_lanSection{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::TextBox m_lanAddressField{ nullptr };

@@ -13,6 +13,9 @@
 #include <wrl/client.h>
 #include <algorithm>
 #include <cstring>
+#include <cmath>
+#include <functional>
+#include <utility>
 #include <stdexcept>
 #include "Microphone.h"
 #include "MicWire.h"
@@ -66,6 +69,54 @@ bool ReadSecret(std::wstring const& host, Secret& secret) {
     return ok;
 }
 
+bool PrivateHost(std::wstring const& host) {
+    IN_ADDR address{};
+    if (InetPtonW(AF_INET,host.c_str(),&address)!=1) return false;
+    auto ip=ntohl(address.s_addr);
+    return (ip>>24)==10 || (ip>>20)==0xac1 || (ip>>16)==0xc0a8;
+}
+
+bool ParseCode(std::wstring const& code, Secret& secret) {
+    size_t index=0;
+    for (auto ch:code) {
+        if (ch==L' ' || ch==L'-') continue;
+        int value=ch>=L'0' && ch<=L'9' ? ch-L'0' :
+            ch>=L'a' && ch<=L'f' ? ch-L'a'+10 :
+            ch>=L'A' && ch<=L'F' ? ch-L'A'+10 : -1;
+        if (value<0 || index>=32) return false;
+        auto& b=secret.bytes[index++/2];
+        b=static_cast<Byte>(b*16+value);
+    }
+    if (index!=32) return false;
+    return true;
+}
+
+struct Complete {};
+struct SignalMeter {
+    ULONGLONG start = GetTickCount64(), next = start;
+    int peak = 0, overall = 0;
+    unsigned frames = 0;
+    std::function<void(std::wstring)> report;
+    static int Db(int p) {
+        return p ? static_cast<int>(std::lround(20 * std::log10(p/32768.0))) : -96;
+    }
+    void Push(Frame const& pcm) {
+        for (size_t i=0; i<pcm.size(); i+=2) {
+            short sample{};
+            std::memcpy(&sample,pcm.data()+i,2);
+            peak=(std::max)(peak,std::abs(static_cast<int>(sample)));
+        }
+        overall=(std::max)(overall,peak);
+        auto now=GetTickCount64();
+        if (++frames>=1000 || now-start>=10000) throw Complete{};
+        if (now>=next) {
+            report(L"已验证音频 · " + std::to_wstring(Db(peak)) + L" dBFS · 请说话，观察电平变化");
+            peak=0;
+            next=now+200;
+        }
+    }
+};
+
 struct Aes {
     BCRYPT_ALG_HANDLE alg{};
     BCRYPT_KEY_HANDLE key{};
@@ -113,10 +164,10 @@ struct Connection {
     void Check() const {
         if (stop || Generation()!=generation) throw waiting;
     }
-    void Connect(std::wstring const& host) {
+    void Connect(std::wstring const& host, unsigned short port=27895) {
         sockaddr_in addr{};
         addr.sin_family=AF_INET;
-        addr.sin_port=htons(27895);
+        addr.sin_port=htons(port);
         if (InetPtonW(AF_INET,host.c_str(),&addr.sin_addr)!=1) throw waiting;
         s=socket(AF_INET,SOCK_STREAM,IPPROTO_TCP);
         if (s==INVALID_SOCKET) throw waiting;
@@ -145,6 +196,13 @@ struct Connection {
         auto start=GetTickCount64();
         while (bytes) {
             Check();
+            fd_set ready;
+            FD_ZERO(&ready);
+            FD_SET(s,&ready);
+            timeval interval{0,100000};
+            int selected=select(0,&ready,nullptr,nullptr,&interval);
+            if (selected<0 || GetTickCount64()-start>2000) throw waiting;
+            if (!selected) continue;
             int n=recv(s,(char*)data,static_cast<int>(bytes),0);
             if (n<=0 || GetTickCount64()-start>2000) throw waiting;
             bytes-=n; data+=n;
@@ -227,26 +285,13 @@ struct Cable {
 
 bool MonitorMic::Enable(std::wstring const& hostPort, std::wstring const& code) {
     auto host=hostPort.substr(0,hostPort.find(L':'));
-    IN_ADDR address{};
-    if (InetPtonW(AF_INET,host.c_str(),&address)!=1) return false;
-    auto ip=ntohl(address.s_addr);
-    if ((ip>>24)!=10 && (ip>>20)!=0xac1 && (ip>>16)!=0xc0a8) return false;
+    if (!PrivateHost(host)) return false;
     DWORD previous=Generation();
     Secret secret;
     if (code.empty()) {
         if (!ReadSecret(host,secret)) return false;
     } else {
-        size_t index=0;
-        for (auto ch:code) {
-            if (ch==L' ' || ch==L'-') continue;
-            int value=ch>=L'0' && ch<=L'9' ? ch-L'0' :
-                ch>=L'a' && ch<=L'f' ? ch-L'a'+10 :
-                ch>=L'A' && ch<=L'F' ? ch-L'A'+10 : -1;
-            if (value<0 || index>=32) return false;
-            auto& b=secret.bytes[index++/2];
-            b=static_cast<Byte>(b*16+value);
-        }
-        if (index!=32) return false;
+        if (!ParseCode(code,secret)) return false;
         CREDENTIALW cred{};
         cred.Type=CRED_TYPE_GENERIC;
         cred.TargetName=const_cast<wchar_t*>(target);
@@ -297,5 +342,62 @@ void MonitorMic::Receiver::Run() {
         for (int i=0;i<15 && !stop && Generation()==generation;++i) Sleep(100);
     }
     CoUninitialize();
+    WSACleanup();
+}
+
+// The probe runs in the settings process only. It never writes credentials,
+// enables the tray receiver, opens a playback device, or stores samples.
+void MonitorMic::Probe::Set(std::wstring value) {
+    std::lock_guard<std::mutex> guard(lock);
+    result=std::move(value);
+}
+std::wstring MonitorMic::Probe::Status() {
+    std::lock_guard<std::mutex> guard(lock);
+    return result;
+}
+void MonitorMic::Probe::Start(std::wstring address,std::wstring code) {
+    if (active) return;
+    if (worker.joinable()) worker.join();
+    cancelled=false;
+    active=true;
+    Set(L"正在验证麦克风连接…");
+    worker=std::thread([this,address=std::move(address),code=std::move(code)]() mutable {
+        Run(std::move(address),std::move(code));
+        active=false;
+    });
+}
+void MonitorMic::Probe::Cancel() {
+    cancelled=true;
+    if (worker.joinable()) worker.join();
+    Set(L"");
+}
+MonitorMic::Probe::~Probe() { Cancel(); }
+void MonitorMic::Probe::Run(std::wstring address, std::wstring code) {
+    WSADATA ws{};
+    if (WSAStartup(MAKEWORD(2,2),&ws)!=0) { Set(L"网络组件不可用"); return; }
+    SignalMeter meter;
+    try {
+        if (Generation()) throw L"请先停止持续接收，再进行测试";
+        auto host=address.substr(0,address.find(L':'));
+        if (!PrivateHost(host)) throw L"请填写显示器的局域网 IPv4 地址";
+        Secret secret;
+        bool valid=code.empty()?ReadSecret(host,secret):ParseCode(code,secret);
+        if (!code.empty()) SecureZeroMemory(code.data(),code.size()*sizeof(wchar_t));
+        if (!valid) throw L"请输入独立麦克风配对码";
+        Aes aes;
+        aes.Init(secret.bytes);
+        Connection tcp{INVALID_SOCKET,0,cancelled};
+        tcp.Connect(host);
+        meter.start=meter.next=GetTickCount64();
+        meter.report=[this](std::wstring text){ Set(std::move(text)); };
+        MicWire::Stream(tcp,aes,meter);
+    } catch (Complete const&) {
+        Set(L"已停止测试 · " + std::to_wstring(meter.frames) + L" 帧 · 峰值 " +
+            std::to_wstring(SignalMeter::Db(meter.overall)) + L" dBFS" +
+            (meter.overall < 32 ? L" · 近乎静音，请检查显示器" : L" · 已收到信号"));
+    } catch (wchar_t const* e) {
+        Set(meter.frames ? L"测试中断 · 已收 " + std::to_wstring(meter.frames) + L" 帧" :
+            std::wstring(L"未收到音频 · ") + e + L"，请查看显示器状态");
+    } catch (...) { Set(L"测试失败，已断开"); }
     WSACleanup();
 }

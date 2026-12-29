@@ -2,12 +2,27 @@
 #include <atomic>
 #include <string>
 #include <thread>
+#include <mutex>
 
 namespace MonitorMic {
     bool Enable(std::wstring const& hostPort, std::wstring const& code);
     void Disable();
     bool Enabled();
     std::wstring Status();
+
+    class Probe {
+        std::atomic<bool> cancelled{false}, active{false};
+        std::mutex lock;
+        std::wstring result;
+        std::thread worker;
+        void Set(std::wstring value);
+        void Run(std::wstring address, std::wstring code);
+    public:
+        void Start(std::wstring address, std::wstring code);
+        void Cancel();
+        std::wstring Status();
+        ~Probe();
+    };
 
     class Receiver {
         std::atomic<bool> stop{false};

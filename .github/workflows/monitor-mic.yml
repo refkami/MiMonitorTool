@@ -35,8 +35,40 @@ jobs:
         with:
           name: mic-companion
           path: android/build/GProControlBLE.apk
-          retention-days: 7
+          retention-days: 30
           if-no-files-found: error
+  emulator:
+    needs: companion
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    steps:
+      - name: Clone exact branch
+        shell: bash
+        run: |
+          git clone --single-branch --depth 1 --branch "$GITHUB_REF_NAME" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" .
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/download-artifact@v4
+        with:
+          name: mic-companion
+          path: android/build
+      - name: Check foreground consent and service lifecycle on disposable Android 14
+        shell: bash
+        run: |
+          set -eu
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          image="system-images;android-34;google_apis;x86_64"
+          sdkmanager "emulator" "platform-tools" "$image" >/dev/null
+          echo no | avdmanager create avd -n miccheck -k "$image" --force
+          sudo chown "$(id -un)" /dev/kvm
+          emulator -avd miccheck -port 5554 -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect > "$RUNNER_TEMP/avd.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          timeout 240 adb -s emulator-5554 wait-for-device
+          for i in {1..90}; do
+            if [[ "$(adb -s emulator-5554 shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
+            sleep 2
+          done
+          python3 tests/mic_emulator.py
   desktop:
     needs: companion
     runs-on: windows-2022
@@ -48,6 +80,15 @@ jobs:
           set -eu
           git clone --single-branch --depth 1 --branch "$GITHUB_REF_NAME" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" .
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Native Winsock and CNG interoperability
+        shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          python tests/check_mic.py
       - name: Build WinUI x64
         shell: pwsh
         run: ./windows/build.ps1
@@ -61,10 +102,10 @@ jobs:
           foreach ($file in @('adb.exe', 'AdbWinApi.dll', 'AdbWinUsbApi.dll')) {
             Copy-Item "$env:ANDROID_HOME/platform-tools/$file" windows/build/Release/Assets/
           }
-          ./windows/package.ps1 -Version '1.2.2-mic.1'
+          ./windows/package.ps1 -Version '1.2.2-mic.2'
       - uses: actions/upload-artifact@v4
         with:
           name: GProControl-mic-Windows-x64
           path: windows/dist/*
-          retention-days: 7
+          retention-days: 30
           if-no-files-found: error

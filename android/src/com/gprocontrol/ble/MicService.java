@@ -3,8 +3,6 @@ package com.gprocontrol.ble;
 import android.app.*;
 import android.content.*;
 import android.content.pm.ServiceInfo;
-import android.media.*;
-import android.media.audiofx.*;
 import android.os.*;
 import java.io.*;
 import java.net.*;
@@ -24,7 +22,7 @@ public final class MicService extends Service {
     private final ScheduledExecutorService watchdog = Executors.newSingleThreadScheduledExecutor();
 
     // Only the local, visible activity may arm the service. No boot or LAN start path.
-    static String code(Context c, boolean rotate) {
+    static synchronized String code(Context c, boolean rotate) {
         SharedPreferences p = c.getSharedPreferences("mic", MODE_PRIVATE);
         String text = p.getString("key", "");
         if (rotate || text.isEmpty()) {
@@ -110,6 +108,9 @@ public final class MicService extends Service {
                 } catch (javax.crypto.AEADBadTagException bad) {
                     update("配对码不匹配，未采集");
                     SystemClock.sleep(500);
+                } catch (MicCapture.Unavailable problem) {
+                    update(problem.getMessage());
+                    SystemClock.sleep(800);
                 } catch (IOException e) {
                     if (server.isClosed()) break;
                     update("已断开，等待电脑重连");
@@ -129,61 +130,13 @@ public final class MicService extends Service {
     }
 
     private void capture(MicStream stream) throws Exception {
-        AudioDeviceInfo mic = null;
-        for (AudioDeviceInfo d : getSystemService(AudioManager.class).getDevices(AudioManager.GET_DEVICES_INPUTS))
-            if (d.getType() == AudioDeviceInfo.TYPE_BUILTIN_MIC) { mic = d; break; }
-        if (mic == null) throw new IllegalStateException();
-        AudioRecord record = new AudioRecord.Builder()
-                .setAudioSource(MediaRecorder.AudioSource.VOICE_COMMUNICATION)
-                .setAudioFormat(new AudioFormat.Builder().setSampleRate(MicStream.RATE)
-                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_IN_MONO).build())
-                .setBufferSizeInBytes(Math.max(MicStream.FRAME*6, AudioRecord.getMinBufferSize(MicStream.RATE,
-                        AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT))).build();
-        List<AudioEffect> fx = new ArrayList<>();
-        try {
-            if (!record.setPreferredDevice(mic)) throw new IllegalStateException();
-            int session = record.getAudioSessionId();
-            try { if (AcousticEchoCanceler.isAvailable()) fx.add(AcousticEchoCanceler.create(session)); } catch (RuntimeException ignored) {}
-            try { if (NoiseSuppressor.isAvailable()) fx.add(NoiseSuppressor.create(session)); } catch (RuntimeException ignored) {}
-            try { if (AutomaticGainControl.isAvailable()) fx.add(AutomaticGainControl.create(session)); } catch (RuntimeException ignored) {}
-            for (AudioEffect effect : fx) if (effect != null) try { effect.setEnabled(true); } catch (RuntimeException ignored) {}
-            if (closing) return;
-            update("正在使用机身麦克风 · 点击关闭可停止");
-            record.startRecording();
-            if (record.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) throw new IllegalStateException();
-            byte[] pcm = new byte[MicStream.FRAME];
-            int filled = 0;
-            long nextCheck = 0;
-            long lastSample = SystemClock.elapsedRealtime();
-            while (!closing) {
-                int n = record.read(pcm, filled, pcm.length-filled, AudioRecord.READ_NON_BLOCKING);
-                if (n < 0) throw new IllegalStateException();
-                if (n == 0) {
-                    if (SystemClock.elapsedRealtime() - lastSample > 1500) throw new IllegalStateException();
-                    SystemClock.sleep(2);
-                    continue;
-                }
-                lastSample = SystemClock.elapsedRealtime();
-                filled += n;
-                if (filled < pcm.length) continue;
-                filled = 0;
-                AudioDeviceInfo route = record.getRoutedDevice();
-                if (route == null || route.getType() != AudioDeviceInfo.TYPE_BUILTIN_MIC) throw new IllegalStateException();
-                long now = SystemClock.elapsedRealtime();
-                if (now >= nextCheck) {
-                    AudioRecordingConfiguration config = record.getActiveRecordingConfiguration();
-                    if (config != null && config.isClientSilenced()) throw new IllegalStateException();
-                    nextCheck = now + 500;
-                }
-                if (closing) return;
-                lastWrite = now;
-                stream.send(pcm);
-                lastWrite = 0;
-            }
-        } finally {
-            for (AudioEffect effect : fx) if (effect != null) try { effect.release(); } catch (RuntimeException ignored) {}
-            record.release();
-        }
+        int source = MicCapture.selected(this);
+        update("正在采集 · " + MicCapture.name(source) + " · 可随时关闭");
+        MicCapture.read(this, source, () -> closing, pcm -> {
+            lastWrite = SystemClock.elapsedRealtime();
+            try { stream.send(pcm); }
+            finally { lastWrite = 0; }
+        });
     }
 
     @Override public synchronized void onDestroy() {

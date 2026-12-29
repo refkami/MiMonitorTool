@@ -310,6 +310,13 @@ StackPanel SettingsWindow::BuildConnectionTab()
     micCode.PlaceholderText(L"独立麦克风配对码（32 位，已配对可留空）");
     micCode.MaxLength(48);
     micPanel.Children().Append(micCode);
+    Button probeMic;
+    probeMic.Content(box_value(L"测试传输 10 秒 · 无需驱动，不播放、不保存"));
+    probeMic.Click([this,micCode](auto const&,auto const&) {
+        auto address = Config::NormalizeLan(std::wstring(m_lanAddressField.Text()));
+        m_probe.Start(address.value_or(L""),std::wstring(micCode.Password()));
+    });
+    micPanel.Children().Append(probeMic);
     StackPanel actionsMic;
     actionsMic.Orientation(Orientation::Horizontal);
     actionsMic.Spacing(8);
@@ -321,6 +328,7 @@ StackPanel SettingsWindow::BuildConnectionTab()
     micStatus.TextWrapping(TextWrapping::Wrap);
     micStatus.Text(hstring(MonitorMic::Status()));
     connectMic.Click([this,micCode](auto const&, auto const&) {
+        m_probe.Cancel();
         auto saved = Config::LanAddress();
         auto typed = Config::NormalizeLan(std::wstring(m_lanAddressField.Text()));
         if (!saved || !typed || *saved != *typed || !MonitorMic::Enable(*saved, std::wstring(micCode.Password()))) {
@@ -331,7 +339,7 @@ StackPanel SettingsWindow::BuildConnectionTab()
         micCode.Password(L"");
         ClearError();
     });
-    stopMic.Click([](auto const&, auto const&) { MonitorMic::Disable(); });
+    stopMic.Click([this](auto const&, auto const&) { m_probe.Cancel(); MonitorMic::Disable(); });
     driverMic.Click([](auto const&, auto const&) {
         ShellExecuteW(nullptr,L"open",L"https://vb-audio.com/Cable/",nullptr,nullptr,SW_SHOWNORMAL);
     });
@@ -342,9 +350,11 @@ StackPanel SettingsWindow::BuildConnectionTab()
     micPanel.Children().Append(micStatus);
     m_lanSection.Children().Append(micPanel);
     m_micTimer = m_window.DispatcherQueue().CreateTimer();
-    m_micTimer.Interval(std::chrono::milliseconds(600));
-    m_micTimer.Tick([micStatus](auto const&, auto const&) {
-        micStatus.Text(hstring(MonitorMic::Status()));
+    m_micTimer.Interval(std::chrono::milliseconds(250));
+    m_micTimer.Tick([this,micStatus,probeMic](auto const&, auto const&) {
+        probeMic.IsEnabled(!MonitorMic::Enabled());
+        auto result = m_probe.Status();
+        micStatus.Text(hstring(result.empty() || MonitorMic::Enabled() ? MonitorMic::Status() : result));
     });
     m_micTimer.Start();
 
@@ -1040,6 +1050,7 @@ StackPanel SettingsWindow::BuildSystemTab()
 void SettingsWindow::SelectTab(int index)
 {
     m_activeTab = std::clamp(index, 0, 2);
+    if (m_activeTab != 0) m_probe.Cancel();
     for (int i = 0; i < 3; ++i)
     {
         bool act = (i == m_activeTab);
@@ -1068,6 +1079,7 @@ void SettingsWindow::ChangeMode()
     bool lan = (idx == 0);
     bool ble = (idx == 1);
     bool adb = (idx == 2);
+    if (!lan) m_probe.Cancel();
     if (m_lanSection) m_lanSection.Visibility(lan ? Visibility::Visible : Visibility::Collapsed);
     if (m_bleSection) m_bleSection.Visibility(ble ? Visibility::Visible : Visibility::Collapsed);
     if (m_companionTokenSection) m_companionTokenSection.Visibility((lan || ble) ? Visibility::Visible : Visibility::Collapsed);
@@ -1614,7 +1626,7 @@ void SettingsWindow::Show(int initialTab)
     else EnsureOnScreen();
 }
 
-void SettingsWindow::Hide() { m_appWindow.Hide(); }
+void SettingsWindow::Hide() { m_probe.Cancel(); m_appWindow.Hide(); }
 
 void SettingsWindow::ResizeToContent()
 {

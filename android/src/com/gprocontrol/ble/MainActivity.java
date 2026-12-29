@@ -57,6 +57,8 @@ public final class MainActivity extends Activity {
     private TextView tokenValueView;
     private TextView lanAddrValueView;
     private TextView statusView;
+    private MicCheck micCheck;
+    private Button testMicButton;
     private Button micButton;
     private TextView micState;
     private Button grantButton;
@@ -214,6 +216,8 @@ public final class MainActivity extends Activity {
         rightCol.addView(grantButton);
         micState = makeSectionLabel("");
         rightCol.addView(micState);
+        testMicButton = makeRemoteButton("机身麦克风自检 · 8 秒，仅本机", dp(8), false, v -> testMic());
+        rightCol.addView(testMicButton);
         LinearLayout micRow = new LinearLayout(this);
         micButton = makeGridButton("开启机身麦克风", true, v -> {
             if (MicService.armed) {
@@ -422,6 +426,15 @@ public final class MainActivity extends Activity {
     }
 
     @Override
+    protected void onPause() {
+        if (micCheck != null) {
+            micCheck.close();
+            micCheck = null;
+        }
+        super.onPause();
+    }
+
+    @Override
     protected void onStop() {
         ui.removeCallbacks(update);
         super.onStop();
@@ -430,6 +443,12 @@ public final class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == 1473) {
+            if (grantResults.length == 1 && grantResults[0] == PackageManager.PERMISSION_GRANTED)
+                testMic();
+            else Toast.makeText(this, "自检需要录音权限", Toast.LENGTH_LONG).show();
+            return;
+        }
         if (requestCode == 1472) {
             if (grantResults.length == 2 && grantResults[0] == 0 && grantResults[1] == 0) enableMic();
             else Toast.makeText(this, "需要录音和通知权限才能使用麦克风", Toast.LENGTH_LONG).show();
@@ -484,6 +503,19 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void testMic() {
+        if (MicService.armed) {
+            Toast.makeText(this, "请先关闭麦克风共享", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 1473);
+            return;
+        }
+        micCheck = new MicCheck(this);
+        micCheck.show();
+    }
+
     private void enableMic() {
         if (!isLanEnabled(this)) {
             Toast.makeText(this, "请先开启局域网控制", Toast.LENGTH_LONG).show();
@@ -514,6 +546,7 @@ public final class MainActivity extends Activity {
     }
 
     private void refreshUi() {
+        testMicButton.setEnabled(!MicService.armed);
         micButton.setText(MicService.armed ? "关闭机身麦克风" : "开启机身麦克风");
         micState.setText("麦克风 · " + MicService.status);
         boolean btReady = BleControlService.hasBluetoothPermissions(this);

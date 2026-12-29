@@ -59,14 +59,15 @@ int main(int argc,char** argv){
     assert(argc==2);
     sockaddr_in addr{};
     addr.sin_family=AF_INET; addr.sin_port=htons(atoi(argv[1])); addr.sin_addr.s_addr=htonl(INADDR_LOOPBACK);
-    for(int i=0;i<4;i++){
+    for(int i=0;i<6;i++){
         Client c{i};
         c.fd=socket(AF_INET,SOCK_STREAM,0);
         assert(connect(c.fd,(sockaddr*)&addr,sizeof(addr))==0);
         if(i==0)c.key[0]=1;
         try { Stream(c,c,c); assert(false); }
-        catch(int reason){ assert(reason==(i<2?1:2)); }
-        assert(c.received==(i==0?0:i==1?1000:1));
+        catch(int reason){ assert(reason==((i==2||i==3)?2:1)); }
+        const int expected[]={0,1000,1,1,0,3};
+        assert(c.received==expected[i]);
     }
-    puts("PASS: wrong key, 1000 exact frames, tamper rejection, replay rejection");
+    puts("PASS: wrong key, 1000 exact frames, tamper rejection, replay rejection, partial frame, reconnect");
 }

@@ -875,7 +875,7 @@ bool Device::InstallCompanionApp(
     report(L"2/5 正在推送并安装伴侣 App…");
     if (!Adb::InstallApkOn(adbAddress, apk))
     {
-        outError = L"APK 安装失败（若存在签名冲突，请先在显示器上卸载旧版后重试）";
+        outError = L"APK 安装失败，请核对 ADB 授权和安装包签名。签名冲突时请保留旧版及设置";
         return false;
     }
 
