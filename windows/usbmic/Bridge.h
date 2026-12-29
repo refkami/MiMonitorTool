@@ -66,14 +66,29 @@ class Bridge {
         }
         return false;
     }
-    void transfer(B* p,size_t n,bool write=false) {
+    void transfer(B* p,size_t n,bool write=false,bool idle=false) {
+        auto headerStart=idle?p:nullptr;
         while(n){
             if(done) throw failed;
+            // shutdown alone may leave an already blocked Windows recv pending.
+            // Poll only the idle header. Bound partial reads/writes separately.
+            if(!write && n==48 && p==headerStart){
+                fd_set fds;FD_ZERO(&fds);FD_SET(client.s,&fds);
+                timeval timeout{0,100000};
+                int active=select(0,&fds,nullptr,nullptr,&timeout);
+                if(active<0)throw failed;
+                if(!active)continue;
+            }
             int count=write?send(client.s,reinterpret_cast<char*>(p),int(n),0):
                             recv(client.s,reinterpret_cast<char*>(p),int(n),0);
             if(count<=0)throw failed;
             p+=count;n-=count;
         }
+    }
+    void boundIO() {
+        DWORD timeout=1500;
+        for(int opt : {SO_RCVTIMEO,SO_SNDTIMEO})
+            if(setsockopt(client.s,SOL_SOCKET,opt,reinterpret_cast<char*>(&timeout),sizeof(timeout)))throw failed;
     }
     void serve() {
         B req[40]{};
@@ -86,7 +101,7 @@ class Bridge {
         Bytes msg,payload,iso;
         while(!done){
             B h[48]{};
-            transfer(h,48);
+            transfer(h,48,false,true);
             U cmd=get(h),dir=get(h+12),ep=get(h+16),size=get(h+24),count=get(h+32);
             msg.assign(48,0);
             put(msg.data(),cmd==2?4:3);put(msg.data()+4,get(h+4));
@@ -173,6 +188,7 @@ public:
         if(client.s==INVALID_SOCKET)throw failed;
         listener.close();
         setsockopt(client.s,IPPROTO_TCP,TCP_NODELAY,reinterpret_cast<char*>(&one),sizeof(one));
+        boundIO();
         worker=std::thread([this]{
             try { serve(); } catch(...){}
             dead=true;

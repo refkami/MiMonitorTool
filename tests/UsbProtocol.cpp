@@ -28,6 +28,7 @@ struct Probe {
         BOOL one=TRUE;
         for(auto s : {peer.s,b.client.s})assert(!setsockopt(s,IPPROTO_TCP,TCP_NODELAY,(char*)&one,sizeof(one)));
         b.bus="1-9";
+        b.boundIO();
         b.worker=std::thread([&]{try{b.serve();}catch(...){b.dead=true;shutdown(b.client.s,SD_BOTH);}});
         auto exchange=[&](Bytes req,int length){
             assert(send(peer.s,(char*)req.data(),int(req.size()),0)==int(req.size()));
@@ -45,6 +46,7 @@ struct Probe {
             h[40]=1;h[41]=11;h[42]=value;h[44]=1;
             assert(!get(exchange(h,48).data()+20));
         };
+        auto started=Clock::now();
         alt(1);
         std::array<B,960> f{},expected{};
         for(U n=0;n<301;n++){
@@ -66,6 +68,10 @@ struct Probe {
         }
         alt(0);
         assert(!b.requested());
+        auto ms=std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now()-started).count();
+        printf("Stream: %lld ms for 3010 ms of audio\n",ms);
+        fflush(stdout);
+        assert(ms>=2950 && ms<6000);
         puts("PASS: 3010 USB/IP isochronous packets, byte-exact PCM and release");
     }
 };
@@ -73,6 +79,10 @@ struct Probe {
 int main(){
     WSADATA data{};
     if(WSAStartup(MAKEWORD(2,2),&data))return 1;
+    auto started=GProUsb::Clock::now();
     GProUsb::Probe::run();
+    auto ms=std::chrono::duration_cast<std::chrono::milliseconds>(GProUsb::Clock::now()-started).count();
+    printf("Including idle shutdown: %lld ms\n",ms);
+    assert(ms<8000);
     WSACleanup();
 }
