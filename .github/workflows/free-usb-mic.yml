@@ -15,9 +15,7 @@ jobs:
         run: |
           git clone --single-branch --depth 1 --branch "$GITHUB_REF_NAME" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" .
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-      - name: Verify Microsoft signatures on disposable runner
-        run: ./tests/UsbDriver.ps1
-      - name: Compile and test USB enumeration
+      - name: Compile USB diagnostics and check real-time throughput
         shell: cmd
         run: |
           for /f "tokens=*" %%i in ('"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath') do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
@@ -26,15 +24,19 @@ jobs:
           cl /EHsc /utf-8 /std:c++17 tests\UsbProtocol.cpp || exit /b 1
           UsbProtocol.exe || exit /b 1
           cl /EHsc /MT /utf-8 /std:c++17 tests\UsbAttach.cpp || exit /b 1
-          powershell -NoProfile -Command "Start-Service AudioEndpointBuilder; Start-Service Audiosrv"
       - uses: actions/upload-artifact@v4
         with:
           name: GProControl-USB-diagnostic
           path: UsbAttach.exe
           retention-days: 30
+      - name: Verify Microsoft signatures on disposable runner
+        run: ./tests/UsbDriver.ps1
       - name: Record synthetic tone through Windows WASAPI
         shell: powershell
-        run: ./tests/UsbCapture.ps1
+        run: |
+          Start-Service AudioEndpointBuilder
+          Start-Service Audiosrv
+          ./tests/UsbCapture.ps1
   desktop:
     permissions:
       contents: read
