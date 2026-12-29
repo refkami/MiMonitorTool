@@ -64,3 +64,33 @@ s=re.sub('(?m)^([^=\n]*(?:DeviceDesc|SvcDesc|szPname|CustomName))=("[^"]*"| "[^"
 s=re.sub('TODO-Set-[A-Za-z]+','GProControl contributors',s)
 assert 'ROOT\\GProMic' in s and 'Speaker' not in s and 'GProMic.sys' in s
 (root/'GProMic.inf').write_text(s+'\n',encoding='utf-16')
+
+# Drain timer callbacks before releasing the wave miniport and DMA helpers.
+p=root/'Main/minwavertstream.cpp'
+s=p.read_text()
+a=s.index('    if (m_pNotificationTimer)')
+b=s.index('    KeFlushQueuedDpcs();',a)+len('    KeFlushQueuedDpcs();')
+i=s.index('    if (NULL != m_pMiniport)')
+assert i<a<b<s.index('} // ~CMiniportWaveRTStream')
+s=s[:i]+s[a:b]+'\n'+s[i:a]+s[b:]
+p.write_text(s)
+
+# The sample advertises simulated hardware controls and made-up array geometry.
+# Let the audio engine handle software gain/mute for this single logical source.
+p=root/'Filters/micarray1toptable.h'
+s=p.read_text()
+a=s.index('PCPROPERTY_ITEM MicArray1PropertiesVolume[]')
+b=s.index('static\nPCPROPERTY_ITEM MicArray1PropertiesTopoFilter[]',a)
+s=s[:a]+'''PCCONNECTION_DESCRIPTOR MicArray1TopoMiniportConnections[] =
+{
+    { PCFILTER_NODE, KSPIN_TOPO_MIC_ELEMENTS, PCFILTER_NODE, KSPIN_TOPO_BRIDGE }
+};
+
+'''+s[b:]
+a=s.index('    {\n        &KSPROPSETID_Audio,',s.index('PCPROPERTY_ITEM MicArray1PropertiesTopoFilter[]'))
+b=s.index('};',a)
+s=s[:a]+s[b:]
+s=s.replace('SIZEOF_ARRAY(MicArray1TopologyNodes),','0,').replace('MicArray1TopologyNodes,','NULL,')
+s=s.replace('&KSNODETYPE_MICROPHONE_ARRAY,','&KSNODETYPE_MICROPHONE,')
+assert 'MicArray1TopologyNodes' not in s and 'KSNODE_TOPO_MUTE' not in s
+p.write_text(s)

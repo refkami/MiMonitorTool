@@ -1,0 +1,13 @@
+.OPTION EXPLICIT
+.Set CabinetNameTemplate=GProMic-review.cab
+.Set DiskDirectoryTemplate=out
+.Set CompressionType=MSZIP
+.Set Cabinet=on
+.Set Compress=on
+.Set MaxDiskSize=0
+.Set MaxCabinetSize=0
+.Set DestinationDir=GProMic
+out\GProMic.sys
+out\GProMic.inf
+out\GProMic.cat
+obj\GProMic.pdb

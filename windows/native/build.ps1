@@ -32,12 +32,22 @@ try {
     $cat=KitFile Inf2Cat.exe '\\(x86|x64)\\'
     $inc=Join-Path $env:WindowsSdkDir 'Include\10.0.26100.0\shared'
     $files=Get-ChildItem "$src\Main\*.cpp","$src\Utilities\*.cpp","$src\Filters\*.cpp"
-    $flags=@('/nologo','/c','/kernel','/Zp8','/O2','/GS','/GR-','/Gz','/W3','/Zc:wchar_t-','/std:c++17','/D_AMD64_','/DAMD64','/D_WIN64','/D_WIN32','/DUNICODE','/D_UNICODE','/DPC_IMPLEMENTATION','/D_USE_WAVERT_','/D_USE_IPortClsRuntimePower','/D_NEW_DELETE_OPERATORS_','/DDEBUG_LEVEL=DEBUGLVL_TERSE','/DNTDDI_VERSION=0x0A00000B','/D_WIN32_WINNT=0x0A00','/DWINVER=0x0A00','/DKMDF_VERSION_MAJOR=1','/DKMDF_VERSION_MINOR=31','/DKMDF_MINIMUM_VERSION_REQUIRED=31',"/I$km","/I$km\crt","/I$inc","/I$wdf","/I$src\Inc","/I$src\Filters","/I$src\Main","/I$src\Utilities",'/Foobj\')
+    $flags=@('/nologo','/c','/kernel','/Zp8','/O2','/Z7','/GS','/GR-','/Gz','/W3','/Zc:wchar_t-','/std:c++17','/D_AMD64_','/DAMD64','/D_WIN64','/D_WIN32','/DUNICODE','/D_UNICODE','/DPC_IMPLEMENTATION','/D_USE_WAVERT_','/D_USE_IPortClsRuntimePower','/D_NEW_DELETE_OPERATORS_','/DDEBUG_LEVEL=DEBUGLVL_TERSE','/DNTDDI_VERSION=0x0A00000B','/D_WIN32_WINNT=0x0A00','/DWINVER=0x0A00','/DKMDF_VERSION_MAJOR=1','/DKMDF_VERSION_MINOR=31','/DKMDF_MINIMUM_VERSION_REQUIRED=31',"/I$km","/I$km\crt","/I$inc","/I$wdf","/I$src\Inc","/I$src\Filters","/I$src\Main","/I$src\Utilities",'/Foobj\')
     & cl.exe @flags $files.FullName
     if ($LASTEXITCODE) { throw 'Driver compilation failed' }
-    & link.exe /nologo /driver /subsystem:native /entry:FxDriverEntry /machine:x64 /nodefaultlib /dynamicbase /nxcompat /integritycheck /out:out\GProMic.sys "/libpath:$klib" "/libpath:$wl" obj\*.obj WdfDriverEntry.lib WdfLdr.lib ntoskrnl.lib hal.lib wmilib.lib portcls.lib stdunk.lib libcntpr.lib BufferOverflowFastFailK.lib ks.lib
+    & link.exe /nologo /driver /debug:full /incremental:no /opt:ref /opt:icf /pdb:obj\GProMic.pdb /pdbaltpath:GProMic.pdb /subsystem:native /entry:FxDriverEntry /machine:x64 /nodefaultlib /dynamicbase /nxcompat /integritycheck /out:out\GProMic.sys "/libpath:$klib" "/libpath:$wl" obj\*.obj WdfDriverEntry.lib WdfLdr.lib ntoskrnl.lib hal.lib wmilib.lib portcls.lib stdunk.lib libcntpr.lib BufferOverflowFastFailK.lib ks.lib
     if ($LASTEXITCODE) { throw 'Driver link failed' }
     & $cat "/driver:$root\out" /os:10_CO_X64 /verbose
     if ($LASTEXITCODE -or !(Test-Path out\GProMic.cat)) { throw 'Catalog failed' }
+    & makecab.exe /F "$PSScriptRoot\GProMic.ddf"
+    if ($LASTEXITCODE -or !(Test-Path out\GProMic-review.cab)) { throw 'CAB creation failed' }
+    New-Item -ItemType Directory -Path verify | Out-Null
+    & expand.exe -F:* out\GProMic-review.cab verify
+    if ($LASTEXITCODE) { throw 'CAB unpack failed' }
+    foreach ($original in 'out\GProMic.inf','out\GProMic.sys','out\GProMic.cat','obj\GProMic.pdb') {
+        $copy = Get-ChildItem verify -Recurse -Filter (Split-Path $original -Leaf)
+        if (!$copy -or (Get-FileHash $original).Hash -ne (Get-FileHash $copy.FullName).Hash) { throw "CAB mismatch: $original" }
+    }
+    Write-Host 'PASS: verified INF, SYS, CAT and PDB in unsigned CAB'
     Get-FileHash out\GProMic.*
 } finally { Pop-Location }
