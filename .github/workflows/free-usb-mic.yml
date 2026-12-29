@@ -26,3 +26,53 @@ jobs:
           cl /EHsc /std:c++17 tests\UsbAttach.cpp || exit /b 1
           powershell -NoProfile -Command "Start-Service AudioEndpointBuilder; Start-Service Audiosrv"
           UsbAttach.exe
+  desktop:
+    permissions:
+      contents: read
+      actions: read
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - name: Clone branch and verify SHA-256 revision
+        shell: bash
+        run: |
+          set -eu
+          git clone --single-branch --depth 1 --branch "$GITHUB_REF_NAME" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" .
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Native Winsock and CNG interoperability
+        shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          cl /std:c++17 /EHsc /utf-8 /W3 windows\tests\CoreTests.cpp windows\PresetEngine.cpp windows\BleProtocolCore.cpp windows\VolumeSyncQueue.cpp windows\UpdateCore.cpp /Fe:CoreTests.exe || exit /b 1
+          CoreTests.exe || exit /b 1
+          python tests/check_mic.py
+      - name: Build WinUI x64
+        shell: pwsh
+        run: ./windows/build.ps1
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52521903632
+          name: mic-companion
+          path: windows/build/Release/Assets
+      - name: Bundle ADB from runner SDK and package
+        shell: pwsh
+        run: |
+          foreach ($file in @('adb.exe', 'AdbWinApi.dll', 'AdbWinUsbApi.dll')) {
+            Copy-Item "$env:ANDROID_HOME/platform-tools/$file" windows/build/Release/Assets/
+          }
+          ./windows/package.ps1 -Version '1.2.2-usb.1' -UsbMicrophone
+      - name: Verify Windows executable and exact companion in packaged ZIP
+        run: python tests/check_bundle.py windows/build/Release/Assets/GProControlBLE.apk "45bf0dec6f0175b3815ae3bb19a771720e7b69a25e719e75074d4be38b91beb6"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GProControl-USB-x64
+          path: |
+            windows/dist/*-Setup.exe
+            windows/dist/*-SHA256SUMS.txt
+          retention-days: 30
+          if-no-files-found: error

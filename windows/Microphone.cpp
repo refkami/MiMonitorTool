@@ -8,6 +8,7 @@
 #include <bcrypt.h>
 #include <mmdeviceapi.h>
 #include <audioclient.h>
+#include "usbmic/Bridge.h"
 #include <initguid.h>
 #include <functiondiscoverykeys_devpkey.h>
 #include <wrl/client.h>
@@ -35,7 +36,7 @@ constexpr wchar_t target[] = L"GProControl/MonitorMicrophone";
 constexpr wchar_t mode[] = L"MicGeneration";
 constexpr wchar_t state[] = L"MicState";
 constexpr wchar_t waiting[] = L"等待显示器开启麦克风或检查配对码";
-constexpr wchar_t noCable[] = L"未发现 VB-CABLE，未连接麦克风";
+constexpr wchar_t noCable[] = L"请在安装包中选择 USB 麦克风组件，安装后重启";
 constexpr wchar_t outputError[] = L"无法打开虚拟音频设备，正在重试";
 
 DWORD Generation() {
@@ -365,6 +366,46 @@ void MonitorMic::Receiver::Run() {
             auto host=address.substr(0,address.find(L':'));
             Secret secret;
             if (!ReadSecret(host,secret)) throw L"请为当前显示器重新配对麦克风";
+            auto path=GProUsb::clientPath();
+            if (!path.empty()) {
+                Report(L"正在创建 USB 麦克风…");
+                GProUsb::Bridge usb;
+                usb.open(path,stop);
+                DWORD delay=500;
+                auto opened=GetTickCount64();
+                while (!stop && generation==Generation()) {
+                    if (!usb.valid() || (!usb.enumerated() && GetTickCount64()-opened>15000))
+                        throw GProUsb::failed;
+                    if (!usb.requested()) {
+                        if (usb.enumerated()) Report(GProUsb::idle);
+                        delay=500;
+                        Wake().Wait(100);
+                        continue;
+                    }
+                    struct Sink {
+                        GProUsb::Bridge& usb;
+                        void Push(Frame const& frame) {
+                            usb.Push(frame);
+                            Report(GProUsb::live);
+                        }
+                    } sink{usb};
+                    auto begin=GetTickCount64();
+                    try {
+                        Aes session;
+                        session.Init(secret.bytes);
+                        Connection tcp{INVALID_SOCKET,generation,stop};
+                        tcp.Connect(host);
+                        if (usb.requested()) MicWire::Stream(tcp,session,sink);
+                    } catch (wchar_t const* error) { Report(error); }
+                    usb.clear();
+                    if (stop || generation!=Generation()) break;
+                    if (!usb.requested()) continue;
+                    if (GetTickCount64()-begin>10000) delay=500;
+                    Wake().Wait(delay);
+                    delay=(std::min)(4000UL,delay*2);
+                }
+                continue;
+            }
             Cable cable;
             cable.Open();
             Aes aes;

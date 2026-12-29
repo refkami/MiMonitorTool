@@ -2,7 +2,8 @@
 param(
     [ValidatePattern('^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$')]
     [string]$Version = (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'VERSION.txt') -Raw).Trim(),
-    [string]$IsccPath
+    [string]$IsccPath,
+    [switch]$UsbMicrophone
 )
 
 $ErrorActionPreference = 'Stop'
@@ -60,9 +61,15 @@ $zipPath = Join-Path $outputDir "GProControl-$Version-Windows-x64.zip"
 if (Test-Path -LiteralPath $zipPath) { Remove-Item -LiteralPath $zipPath }
 [IO.Compression.ZipFile]::CreateFromDirectory($stageDir, $zipPath, [IO.Compression.CompressionLevel]::Optimal, $false)
 
+if ($UsbMicrophone -and (!$IsccPath -or !(Test-Path -LiteralPath $IsccPath))) { throw 'Missing Inno Setup.' }
 $artifacts = @($zipPath)
 if ($IsccPath -and (Test-Path -LiteralPath $IsccPath)) {
-    & $IsccPath "/DAppVersion=$Version" "/DSourceDir=$stageDir" "/DOutputDir=$outputDir" (Join-Path $PSScriptRoot 'installer\GProControl.iss')
+    $defines=@()
+    if ($UsbMicrophone) {
+        & "$PSScriptRoot\usbmic\Acquire.ps1"
+        $defines+=('/DUsbMicrophone')
+    }
+    & $IsccPath @defines "/DAppVersion=$Version" "/DSourceDir=$stageDir" "/DOutputDir=$outputDir" (Join-Path $PSScriptRoot 'installer\GProControl.iss')
     if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE." }
     $artifacts += (Join-Path $outputDir "GProControl-$Version-Windows-x64-Setup.exe")
 }
