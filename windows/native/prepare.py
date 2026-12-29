@@ -52,14 +52,16 @@ s=s[:a]+'''        if (pWfEx->nSamplesPerSec!=48000 || pWfEx->nChannels!=2 ||
 '''+s[b:]
 p.write_text(s)
 
-s=(root/'Main/SimpleAudioSample.inx').read_text()
+raw=(root/'Main/SimpleAudioSample.inx').read_bytes()
+s=raw.decode('utf-16' if raw.startswith((b'\xff\xfe',b'\xfe\xff')) else 'utf-8-sig').replace('\r\n','\n')
 s=re.sub(r'(?ms)^\[SignatureAttributes\].*?(?=^\[Manufacturer\])','',s)
 s=re.sub(r'(?ms)^\[SIMPLEAUDIOSAMPLE.I.WaveSpeaker\].*?(?=^\[SIMPLEAUDIOSAMPLE_SA.NT\])','',s)
 s='\n'.join(line for line in s.splitlines() if 'Speaker' not in line and 'KSCATEGORY_RENDER' not in line)
-s=s.replace('$ARCH$','amd64').replace('$KMDFVERSION$','1.33')
+s=s.replace('$ARCH$','amd64').replace('$KMDFVERSION$','1.31')
 s=re.sub('(?i)simpleaudiosample','GProMic',s)
 s=re.sub('(?m)^DriverVer.*','DriverVer=06/01/2026,1.0.0.1',s)
 s=re.sub('(?m)^([^=\n]*(?:DeviceDesc|SvcDesc|szPname|CustomName))=("[^"]*"| "[^"]*")$',r'\1="Redmi G Pro 27U Microphone"',s)
 s=re.sub('TODO-Set-[A-Za-z]+','GProControl contributors',s)
+print('INF', repr(s[:260]))
 assert 'ROOT\\GProMic' in s and 'Speaker' not in s and 'GProMic.sys' in s
 (root/'GProMic.inf').write_text(s+'\n',encoding='utf-16')

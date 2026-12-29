@@ -26,13 +26,13 @@ try {
         $match.FullName
     }
     $km=Split-Path (KitFile ntddk.h '\\km\\')
-    $wdf=Split-Path (KitFile wdf.h '\\kmdf\\1\.33\\')
+    $wdf=Split-Path (KitFile wdf.h '\\kmdf\\1\.31\\')
     $klib=Split-Path (KitFile portcls.lib '\\x64\\')
-    $wl=Split-Path (KitFile WdfDriverEntry.lib '\\x64\\.*1\.33\\|\\1\.33\\.*x64\\')
+    $wl=Split-Path (KitFile WdfDriverEntry.lib '\\x64\\.*1\.31\\|\\1\.31\\.*x64\\')
     $cat=KitFile Inf2Cat.exe '\\(x86|x64)\\'
     $inc=Join-Path $env:WindowsSdkDir 'Include\10.0.26100.0\shared'
     $files=Get-ChildItem "$src\Main\*.cpp","$src\Utilities\*.cpp","$src\Filters\*.cpp"
-    $flags=@('/nologo','/c','/kernel','/Zp8','/O2','/GS','/GR-','/Gz','/W3','/Zc:wchar_t-','/std:c++17','/D_AMD64_','/DAMD64','/D_KERNEL_MODE','/D_WIN64','/D_WIN32','/DUNICODE','/D_UNICODE','/DPC_IMPLEMENTATION','/D_USE_WAVERT_','/D_USE_IPortClsRuntimePower','/D_NEW_DELETE_OPERATORS_','/DDEBUG_LEVEL=DEBUGLVL_TERSE','/DNTDDI_VERSION=0x0A00000B','/D_WIN32_WINNT=0x0A00','/DWINVER=0x0A00','/DKMDF_VERSION_MAJOR=1','/DKMDF_VERSION_MINOR=33','/DKMDF_MINIMUM_VERSION_REQUIRED=33',"/I$km","/I$km\crt","/I$inc","/I$wdf","/I$src\Inc","/I$src\Filters","/I$src\Main","/I$src\Utilities",'/Foobj\')
+    $flags=@('/nologo','/c','/kernel','/Zp8','/O2','/GS','/GR-','/Gz','/W3','/Zc:wchar_t-','/std:c++17','/D_AMD64_','/DAMD64','/D_KERNEL_MODE','/D_WIN64','/D_WIN32','/DUNICODE','/D_UNICODE','/DPC_IMPLEMENTATION','/D_USE_WAVERT_','/D_USE_IPortClsRuntimePower','/D_NEW_DELETE_OPERATORS_','/DDEBUG_LEVEL=DEBUGLVL_TERSE','/DNTDDI_VERSION=0x0A00000B','/D_WIN32_WINNT=0x0A00','/DWINVER=0x0A00','/DKMDF_VERSION_MAJOR=1','/DKMDF_VERSION_MINOR=31','/DKMDF_MINIMUM_VERSION_REQUIRED=31',"/I$km","/I$km\crt","/I$inc","/I$wdf","/I$src\Inc","/I$src\Filters","/I$src\Main","/I$src\Utilities",'/Foobj\')
     & cl.exe @flags $files.FullName
     if ($LASTEXITCODE) { throw 'Driver compilation failed' }
     & link.exe /nologo /driver /subsystem:native /entry:FxDriverEntry /machine:x64 /nodefaultlib /dynamicbase /nxcompat /integritycheck /out:out\GProMic.sys "/libpath:$klib" "/libpath:$wl" obj\*.obj WdfDriverEntry.lib WdfLdr.lib ntoskrnl.lib hal.lib wmilib.lib portcls.lib stdunk.lib libcntpr.lib BufferOverflowFastFailK.lib ks.lib
