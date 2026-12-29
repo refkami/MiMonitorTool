@@ -32,6 +32,14 @@ struct Adaptor {
 
 int main(int argc,char** argv) {
     assert(argc==2);
+    auto name = L"Local\\MicTest." + std::to_wstring(GetCurrentProcessId());
+    SettingsWake sender(name.c_str()), receiver(name.c_str());
+    assert(sender.event && receiver.event);
+    sender.Signal();
+    assert(receiver.Changed() && !receiver.Changed());
+    std::thread trigger([&]{ Sleep(50); sender.Signal(); });
+    assert(WaitForSingleObject(receiver.event,2000)==WAIT_OBJECT_0);
+    trigger.join();
     WSADATA ws{};
     assert(WSAStartup(MAKEWORD(2,2),&ws)==0);
     assert(PrivateHost(L"192.168.1.2") && PrivateHost(L"172.31.0.1") && PrivateHost(L"10.1.2.3"));

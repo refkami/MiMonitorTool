@@ -352,11 +352,12 @@ StackPanel SettingsWindow::BuildConnectionTab()
     m_micTimer = m_window.DispatcherQueue().CreateTimer();
     m_micTimer.Interval(std::chrono::milliseconds(250));
     m_micTimer.Tick([this,micStatus,probeMic](auto const&, auto const&) {
-        probeMic.IsEnabled(!MonitorMic::Enabled());
+        bool enabled = MonitorMic::Enabled();
+        if (probeMic.IsEnabled() == enabled) probeMic.IsEnabled(!enabled);
         auto result = m_probe.Status();
-        micStatus.Text(hstring(result.empty() || MonitorMic::Enabled() ? MonitorMic::Status() : result));
+        hstring value(enabled ? MonitorMic::Status() : result.empty() ? std::wstring(L"电脑接收已关闭") : result);
+        if (micStatus.Text() != value) micStatus.Text(value);
     });
-    m_micTimer.Start();
 
     // One-Click ADB Companion App Installer Card (shown in LAN & BLE modes)
     m_installCard = Border();
@@ -1051,6 +1052,7 @@ void SettingsWindow::SelectTab(int index)
 {
     m_activeTab = std::clamp(index, 0, 2);
     if (m_activeTab != 0) m_probe.Cancel();
+    UpdateMicTimer();
     for (int i = 0; i < 3; ++i)
     {
         bool act = (i == m_activeTab);
@@ -1080,6 +1082,7 @@ void SettingsWindow::ChangeMode()
     bool ble = (idx == 1);
     bool adb = (idx == 2);
     if (!lan) m_probe.Cancel();
+    UpdateMicTimer();
     if (m_lanSection) m_lanSection.Visibility(lan ? Visibility::Visible : Visibility::Collapsed);
     if (m_bleSection) m_bleSection.Visibility(ble ? Visibility::Visible : Visibility::Collapsed);
     if (m_companionTokenSection) m_companionTokenSection.Visibility((lan || ble) ? Visibility::Visible : Visibility::Collapsed);
@@ -1619,6 +1622,7 @@ void SettingsWindow::Show(int initialTab)
         SelectTab(initialTab);
     }
     m_appWindow.Show();
+    UpdateMicTimer();
     m_window.Activate();
     SetForegroundWindow(m_hwnd);
     ResizeToContent();
@@ -1626,7 +1630,16 @@ void SettingsWindow::Show(int initialTab)
     else EnsureOnScreen();
 }
 
-void SettingsWindow::Hide() { m_probe.Cancel(); m_appWindow.Hide(); }
+void SettingsWindow::UpdateMicTimer()
+{
+    if (!m_micTimer) return;
+    if (m_appWindow.IsVisible() && m_activeTab == 0 && m_mode.SelectedIndex() == 0)
+        m_micTimer.Start();
+    else
+        m_micTimer.Stop();
+}
+
+void SettingsWindow::Hide() { m_micTimer.Stop(); m_probe.Cancel(); m_appWindow.Hide(); }
 
 void SettingsWindow::ResizeToContent()
 {

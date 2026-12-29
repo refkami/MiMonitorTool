@@ -43,8 +43,30 @@ DWORD Generation() {
     return RegGetValueW(HKEY_CURRENT_USER,reg,mode,RRF_RT_REG_DWORD,nullptr,&value,&size)==ERROR_SUCCESS ? value : 0;
 }
 
+// Settings and tray are separate processes. Only the tray consumes the signal.
+// The registry remains authoritative, including after missed notifications.
+struct SettingsWake {
+    HANDLE event;
+    explicit SettingsWake(const wchar_t* name=L"Local\\GProControl.MicChanged.v1")
+        : event(CreateEventW(nullptr,FALSE,FALSE,name)) {}
+    SettingsWake(SettingsWake const&) = delete;
+    SettingsWake& operator=(SettingsWake const&) = delete;
+    ~SettingsWake() { if (event) CloseHandle(event); }
+    void Signal() const { if (event) SetEvent(event); }
+    bool Changed() const { return event && WaitForSingleObject(event,0)==WAIT_OBJECT_0; }
+    void Wait(DWORD ms) const {
+        if (!event || WaitForSingleObject(event,ms)==WAIT_FAILED) Sleep(250);
+    }
+};
+SettingsWake& Wake() {
+    static SettingsWake wake;
+    return wake;
+}
+
 bool SetGeneration(DWORD value) {
-    return RegSetKeyValueW(HKEY_CURRENT_USER,reg,mode,REG_DWORD,&value,sizeof(value))==ERROR_SUCCESS;
+    if (RegSetKeyValueW(HKEY_CURRENT_USER,reg,mode,REG_DWORD,&value,sizeof(value))!=ERROR_SUCCESS) return false;
+    Wake().Signal();
+    return true;
 }
 
 void Report(wchar_t const* message) {
@@ -161,8 +183,14 @@ struct Connection {
     DWORD generation;
     std::atomic<bool>& stop;
     ~Connection() { if (s!=INVALID_SOCKET) closesocket(s); }
-    void Check() const {
-        if (stop || Generation()!=generation) throw waiting;
+    ULONGLONG nextCheck=0;
+    void Check() {
+        if (stop) throw waiting;
+        auto now=GetTickCount64();
+        if ((generation && Wake().Changed()) || now>=nextCheck) {
+            if (Generation()!=generation) throw waiting;
+            nextCheck=now+100;
+        }
     }
     void Connect(std::wstring const& host, unsigned short port=27895) {
         sockaddr_in addr{};
@@ -316,15 +344,22 @@ std::wstring MonitorMic::Status() {
 }
 
 MonitorMic::Receiver::Receiver() : worker([this]{ Run(); }) {}
-MonitorMic::Receiver::~Receiver() { stop=true; worker.join(); }
+MonitorMic::Receiver::~Receiver() { stop=true; Wake().Signal(); worker.join(); }
 void MonitorMic::Receiver::Run() {
     WSADATA ws{};
     if (WSAStartup(MAKEWORD(2,2),&ws)!=0) return;
     auto hr=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
     if (FAILED(hr)) { WSACleanup(); return; }
+    DWORD retry=1500;
     while (!stop) {
         DWORD generation=Generation();
-        if (!generation) { Report(waiting); Sleep(250); continue; }
+        if (!generation) {
+            retry=1500;
+            Report(waiting);
+            if (!stop) Wake().Wait(30000);
+            continue;
+        }
+        auto attempt=GetTickCount64();
         try {
             auto address=Config::LanAddress().value_or(L"");
             auto host=address.substr(0,address.find(L':'));
@@ -339,7 +374,11 @@ void MonitorMic::Receiver::Run() {
             MicWire::Stream(tcp,aes,cable);
         } catch (wchar_t const* error) { Report(error); }
           catch (...) { Report(waiting); }
-        for (int i=0;i<15 && !stop && Generation()==generation;++i) Sleep(100);
+        if (stop) break;
+        if (Generation()!=generation) { retry=1500; continue; }
+        if (GetTickCount64()-attempt>=15000) retry=1500;
+        Wake().Wait(retry);
+        retry=(std::min)(retry*2,12000UL);
     }
     CoUninitialize();
     WSACleanup();

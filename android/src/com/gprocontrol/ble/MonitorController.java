@@ -180,10 +180,15 @@ final class MonitorController {
 
     private static Socket openDaemonSocket(int connectTimeoutMs) throws IOException {
         Socket sock = new Socket();
-        sock.setTcpNoDelay(true);
-        sock.connect(new InetSocketAddress("127.0.0.1", DAEMON_PORT), connectTimeoutMs);
-        sock.setSoTimeout(3000);
-        return sock;
+        try {
+            sock.setTcpNoDelay(true);
+            sock.connect(new InetSocketAddress("127.0.0.1", DAEMON_PORT), connectTimeoutMs);
+            sock.setSoTimeout(3000);
+            return sock;
+        } catch (IOException | RuntimeException failure) {
+            try { sock.close(); } catch (IOException ignored) {}
+            throw failure;
+        }
     }
 
     private static boolean pingDaemon(int connectTimeoutMs) {

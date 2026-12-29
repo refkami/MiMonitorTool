@@ -358,7 +358,7 @@ namespace
         {
             if (syncHotkeys)
                 hotkeys.SyncFromPresets(state->Presets());
-            std::string activeId = state->Snapshot().activePresetId;
+            auto const& activeId = state->ActivePresetId();
             if (!syncHotkeys && activeId == lastMenuActivePresetId)
                 return;
             lastMenuActivePresetId = activeId;
@@ -461,11 +461,13 @@ namespace
         {
             auto snap = state->Snapshot();
             if (!SendCopyData(SnapshotId, &snap, sizeof(snap))) return false;
-            auto presetsJson = state->PresetsJson();
+            auto const& presetsJson = state->PresetsJson();
             if (!presetsJson.empty() && presetsJson != lastSentPresetsJson)
             {
-                if (SendCopyData(PresetsJsonId, presetsJson.data(), presetsJson.size()))
-                    lastSentPresetsJson = std::move(presetsJson);
+                // WM_COPYDATA can re-enter the tray. Keep a stable copy only on changes.
+                auto sending = presetsJson;
+                if (SendCopyData(PresetsJsonId, sending.data(), sending.size()))
+                    lastSentPresetsJson = std::move(sending);
             }
             auto scanJson = state->LastScanResultsJson();
             if (!scanJson.empty() && scanJson != lastSentScanJson)

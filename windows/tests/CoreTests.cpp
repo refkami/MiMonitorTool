@@ -254,6 +254,14 @@ static int TestBleProtocol()
 
 static int TestVolumeAndPlacement()
 {
+    using namespace std::chrono_literals;
+    using Clock = std::chrono::steady_clock;
+    auto t = Clock::time_point{};
+    auto due = CompanionVolumeDeadline(Clock::time_point::max(), t, 350ms);
+    CHECK(due == t + 100ms);
+    CHECK(CompanionVolumeDeadline(due, t + 90ms, 350ms) == due);
+    CHECK(CompanionVolumeDeadline(due, t + 30ms, 0ms) == t + 30ms);
+    CHECK(CompanionVolumeDeadline(due, t + 140ms, 350ms) <= t + 140ms);
     VolumeKeyPolicy policy;
     auto d1 = policy.Decide(VolumeKey::Up, true, false, true);
     CHECK(d1.consume && d1.action && d1.action->key == VolumeKey::Up && !d1.action->repeat);

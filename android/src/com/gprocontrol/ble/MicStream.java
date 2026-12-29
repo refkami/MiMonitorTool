@@ -13,6 +13,10 @@ final class MicStream {
     private final SecretKeySpec key;
     private final byte[] context = new byte[37];
     private final OutputStream out;
+    // Single writer per session. Only the storage is reused, never the IV.
+    private final Cipher cipher;
+    private final ByteBuffer header = ByteBuffer.wrap(context);
+    private final byte[] iv = new byte[12], packet = new byte[12 + FRAME + 16];
     private int sequence;
 
     MicStream(InputStream input, OutputStream output, byte[] secret) throws Exception {
@@ -33,18 +37,16 @@ final class MicStream {
         verify.updateAAD(context);
         verify.doFinal(tag);
         context[32] = 1;
+        cipher = Cipher.getInstance("AES/GCM/NoPadding");
     }
 
     void send(byte[] pcm) throws Exception {
         if (pcm.length != FRAME || sequence == Integer.MAX_VALUE) throw new IOException();
-        ByteBuffer.wrap(context).putInt(33, sequence++);
-        byte[] nonce = new byte[12];
-        rng.nextBytes(nonce);
-        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-        cipher.init(Cipher.ENCRYPT_MODE, key, new GCMParameterSpec(128, nonce));
+        header.putInt(33, sequence++);
+        rng.nextBytes(iv);
+        cipher.init(Cipher.ENCRYPT_MODE, key, new GCMParameterSpec(128, iv));
         cipher.updateAAD(context);
-        byte[] packet = new byte[12 + FRAME + 16];
-        System.arraycopy(nonce, 0, packet, 0, 12);
+        System.arraycopy(iv, 0, packet, 0, 12);
         cipher.doFinal(pcm, 0, FRAME, packet, 12);
         out.write(packet);
     }

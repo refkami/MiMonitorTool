@@ -27,7 +27,8 @@ public:
     AppState& operator=(AppState const&) = delete;
 
     TrayProtocol::Snapshot Snapshot() const;
-    std::string PresetsJson() const;
+    std::string const& ActivePresetId() const { return m_presets.ActivePresetId(); }
+    std::string const& PresetsJson() const;
     std::string LastScanResultsJson() const { return m_scanResultsJson; }
     std::vector<GPro::PresetGroup> const& Presets() const { return m_presets.Presets(); }
 
@@ -125,6 +126,7 @@ private:
 
     GPro::MonitorState m_monitor{};
     GPro::PresetStore m_presets;
+    mutable std::string m_cachedPresetsJson;
     std::string m_scanResultsJson{ "[]" };
 
     bool m_online{ false };

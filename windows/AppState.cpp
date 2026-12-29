@@ -88,13 +88,15 @@ TrayProtocol::Snapshot AppState::Snapshot() const
     return snap;
 }
 
-std::string AppState::PresetsJson() const
+std::string const& AppState::PresetsJson() const
 {
-    return m_presets.SaveToJson();
+    if (m_cachedPresetsJson.empty()) m_cachedPresetsJson = m_presets.SaveToJson();
+    return m_cachedPresetsJson;
 }
 
 void AppState::PersistPresets()
 {
+    m_cachedPresetsJson.clear();
     m_presets.SaveToFile(Config::PresetsFilePathUtf8());
     if (OnPresetsChanged) OnPresetsChanged();
     Notify();
@@ -224,7 +226,7 @@ void AppState::PollWindowsHdr()
     m_displayRefreshHz = newHz;
     bool modelChanged = UpdateResolvedModel() || modeChanged;
 
-    auto hdr = HdrMonitor::QueryWindowsHdrEnabled(target ? target->deviceName : L"");
+    auto hdr = target ? HdrMonitor::QueryWindowsHdrEnabled(target->deviceName) : std::nullopt;
     if (!target || !hdr)
     {
         // Monitor turned off or disconnected: reset baseline so power-on is not treated as an HDR toggle
@@ -321,7 +323,8 @@ void AppState::RestoreHeldParams(GPro::MonitorState const& prev, std::chrono::st
 
 void AppState::Refresh(bool fromTimer)
 {
-    PollWindowsHdr();
+    // The tray has a dedicated 3 s HDR timer. Manual refresh still queries immediately.
+    if (!fromTimer) PollWindowsHdr();
     if (IsCompanion())
     {
         if (!fromTimer)
@@ -576,7 +579,7 @@ void AppState::ApplyVolume(int target, std::chrono::milliseconds debounce)
         m_lastKnownVolume = predicted;
         m_monitor.volume = predicted;
         m_pendingBleVolume = predicted;
-        m_bleVolumeDue = Ble::Client::Clock::now() + debounce;
+        m_bleVolumeDue = CompanionVolumeDeadline(m_bleVolumeDue, Ble::Client::Clock::now(), debounce);
         ++m_bleAudioRevision;
         FlushBluetoothVolume();
         if (OnBluetoothDeadlineChanged) OnBluetoothDeadlineChanged();

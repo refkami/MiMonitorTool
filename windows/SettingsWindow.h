@@ -54,6 +54,7 @@ private:
     void ApplyTheme();
     void ClearError();
     void ChangeMode();
+    void UpdateMicTimer();
     void SaveConnection(bool close = true);
     void SyncSystemSwitches();
     void RebuildPresetList();

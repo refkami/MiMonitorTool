@@ -1,6 +1,18 @@
 #pragma once
 
 #include <array>
+#include <chrono>
+
+// Keep the first pending deadline when key repeats replace the target.
+// A slider release (zero delay) must still flush immediately.
+inline std::chrono::steady_clock::time_point CompanionVolumeDeadline(
+    std::chrono::steady_clock::time_point pending,
+    std::chrono::steady_clock::time_point now, std::chrono::milliseconds delay)
+{
+    auto limit = std::chrono::milliseconds(100);
+    auto due = now + (delay < limit ? delay : limit);
+    return pending < due ? pending : due;
+}
 #include <cstddef>
 #include <optional>
 
