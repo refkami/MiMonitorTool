@@ -1,6 +1,7 @@
 // This executable uses the production Winsock/CNG receiver with a synthetic sink.
 // It never opens a physical audio device or writes a user credential.
 #include "../windows/Microphone.cpp"
+#include "../windows/native/Queue.h"
 #include <cassert>
 #include <cstdio>
 #include <cstdlib>
@@ -8,8 +9,21 @@ std::optional<std::wstring> Config::LanAddress() { return {}; }
 
 struct CheckedSink {
     int count=0;
+    GProQueue q{};
+    CheckedSink() { q.run(true); }
     void Push(Frame const& f) {
         for (int j=0;j<960;++j) assert(f[j]==Byte(count+j));
+        assert(q.push(q.epoch,f.data()));
+        if (count) {
+            // A frame behind after the two-frame pre-roll.
+            Byte stereo[3840];
+            q.read(stereo,sizeof(stereo));
+            for (int i=0;i<480;i++) {
+                auto p=stereo+8*i;
+                assert(!p[0] && !p[1] && !memcmp(p,p+4,4));
+                assert(p[2]==Byte(count-1+2*i) && p[3]==Byte(count+2*i));
+            }
+        }
         ++count;
     }
 };

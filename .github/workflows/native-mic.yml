@@ -25,6 +25,17 @@ jobs:
           cl /EHsc /std:c++17 tests\NativeQueue.cpp || exit /b 1
           NativeQueue.exe || exit /b 1
           pwsh -NoProfile -File windows\native\build.ps1
+      - name: Verify that an unsigned catalog cannot pass the release gate
+        shell: pwsh
+        run: |
+          try {
+            ./windows/native/Verify.ps1 -Package windows/build/native/out
+            throw 'Unsigned package accepted'
+          } catch {
+            if ($_.Exception.Message -ne 'GProMic requires a valid Microsoft-signed catalog.') { throw }
+            Write-Host 'PASS: rejected unsigned driver'
+          }
+          $LASTEXITCODE=0
       - uses: actions/upload-artifact@v4
         with:
           name: GProMic-unsigned-build-review-only
@@ -48,3 +59,17 @@ jobs:
           python tests/check_mic.py
       - name: Compile complete desktop
         run: ./windows/build.ps1
+      - name: Validate both Inno Setup branches without installing a driver
+        shell: pwsh
+        run: |
+          $iscc = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Inno Setup 6\ISCC.exe'
+          $dir = Join-Path $env:RUNNER_TEMP 'installer-check'
+          New-Item -ItemType Directory -Path $dir | Out-Null
+          $stage = Join-Path $dir 'mock'
+          New-Item -ItemType Directory -Path $stage | Out-Null
+          Copy-Item windows/build/Release/GProControl.exe $stage
+          foreach ($mode in 'NativeMic','PortableCheck') {
+            & $iscc "/D$mode" "/DAppVersion=1.2.2-ci" "/DSourceDir=$stage" "/DOutputDir=$dir" windows/installer/GProControl.iss
+            if ($LASTEXITCODE) { throw 'Installer syntax check failed' }
+          }
+          Write-Host 'PASS: native and legacy installer scripts compiled with mock payload only'
