@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   signed-driver:
-    runs-on: windows-2025
+    runs-on: windows-2022
     timeout-minutes: 12
     steps:
       - name: Verify branch
@@ -25,6 +25,7 @@ jobs:
           UsbQueue.exe || exit /b 1
           cl /EHsc /std:c++17 tests\UsbAttach.cpp || exit /b 1
           powershell -NoProfile -Command "Start-Service AudioEndpointBuilder; Start-Service Audiosrv"
+          powershell -NoProfile -Command "Get-Process -Id $PID | Select SessionId; Get-Process explorer -ErrorAction SilentlyContinue | Select SessionId; foreach ($r in @('HKCU:','HKLM:')) { Get-ItemProperty ($r + '\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone') -ErrorAction SilentlyContinue | Format-List Value,PSPath }"
           UsbAttach.exe
   desktop:
     permissions:
