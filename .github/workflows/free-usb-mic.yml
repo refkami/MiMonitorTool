@@ -17,3 +17,11 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - name: Verify Microsoft signatures on disposable runner
         run: ./tests/UsbDriver.ps1
+      - name: Compile and test USB enumeration
+        shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          cl /EHsc /std:c++17 tests\UsbQueue.cpp || exit /b 1
+          UsbQueue.exe || exit /b 1
+          cl /EHsc /std:c++17 tests\UsbAttach.cpp || exit /b 1
+          UsbAttach.exe
