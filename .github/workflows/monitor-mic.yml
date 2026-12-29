@@ -58,16 +58,31 @@ jobs:
           export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
           image="system-images;android-34;google_apis;x86_64"
           sdkmanager "emulator" "platform-tools" "$image" >/dev/null
-          echo no | avdmanager create avd -n miccheck -k "$image" --force
+          echo no | avdmanager create avd -n miccheck -k "$image" --device pixel_5 --force
           sudo chown "$(id -un)" /dev/kvm
-          emulator -avd miccheck -port 5554 -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect > "$RUNNER_TEMP/avd.log" 2>&1 &
+          emulator -accel-check
+          adb start-server
+          log="$RUNNER_TEMP/avd.log"
+          emulator -avd miccheck -port 5554 -no-window -no-snapshot -noaudio -no-boot-anim -no-metrics -gpu software -camera-front none -camera-back none -memory 2048 -cores 2 -verbose > "$log" 2>&1 &
           pid=$!
-          trap 'kill "$pid" 2>/dev/null || true' EXIT
-          timeout 240 adb -s emulator-5554 wait-for-device
-          for i in {1..90}; do
-            if [[ "$(adb -s emulator-5554 shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
+          cleanup() {
+            code=$?
+            if ((code)); then
+              tail -100 "$log"
+              adb devices
+              adb -s emulator-5554 logcat -b crash -d -t 50 2>/dev/null || true
+            fi
+            kill "$pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          for i in {1..100}; do
+            kill -0 "$pid" || exit 1
+            boot="$(timeout 4 adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
+            if [[ "$boot" == 1 ]]; then break; fi
+            if (( i % 10 == 0 )); then adb devices; tail -3 "$log"; fi
             sleep 2
           done
+          test "$boot" = 1
           python3 tests/mic_emulator.py
   desktop:
     needs: companion
