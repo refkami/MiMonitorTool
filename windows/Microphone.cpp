@@ -398,9 +398,18 @@ void MonitorMic::Receiver::Run() {
                     struct Sink {
                         GProUsb::Bridge& usb;
                         ULONGLONG id;
+                        unsigned quiet=0;
                         void Push(Frame const& frame) {
                             usb.Push(frame,id);
-                            Report(GProUsb::live);
+                            bool signal=false;
+                            for(size_t i=0;i<frame.size();i+=2){
+                                short sample;
+                                std::memcpy(&sample,frame.data()+i,2);
+                                if(std::abs(int(sample))>=32){signal=true;break;}
+                            }
+                            quiet=signal?0:(std::min)(quiet+1,150u);
+                            if(quiet==0)Report(GProUsb::live);
+                            else if(quiet==150)Report(L"已收帧但近乎静音，请检查电视麦克风开关并重新自检");
                         }
                     } sink{usb,usb.session()};
                     auto begin=GetTickCount64();
@@ -560,4 +569,111 @@ std::wstring MonitorMic::Diagnostic(bool online)
     else if(status==GProUsb::idle)report+=L"D08 请在录音机选择 Redmi G Pro 27U Microphone。";
     else report+=L"D09 检查电视端共享和配对，停止接收后可单独测试传输。";
     return report;
+}
+
+// Exercise the actual Windows capture endpoint on demand. Never open a fallback
+// input and never monitor the microphone through speakers while capturing.
+#include <mmsystem.h>
+#pragma comment(lib,"Winmm.lib")
+void MonitorMic::Probe::Listen() {
+    if(active) return;
+    if(worker.joinable()) worker.join();
+    cancelled=false;
+    active=true;
+    Set(L"正在打开 Redmi USB 录音设备…");
+    worker=std::thread([this] {
+        HRESULT init=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
+        try {
+            if(FAILED(init)) throw L"R01 无法启动 Windows 音频服务";
+            RecordAndPlay();
+        } catch(wchar_t const* error) { Set(error); }
+          catch(...) { Set(L"R09 录音测试中断"); }
+        if(SUCCEEDED(init)) CoUninitialize();
+        active=false;
+    });
+}
+
+void MonitorMic::Probe::RecordAndPlay() {
+    auto generation=Generation();
+    if(!generation) throw L"请先连接麦克风";
+    auto stopped=[&]{return cancelled || generation!=Generation();};
+    WAVEFORMATEX fmt{WAVE_FORMAT_PCM,1,48000,96000,2,16,0};
+    std::vector<short> pcm(48000*5);
+    struct Erase {
+        std::vector<short>& samples;
+        ~Erase(){SecureZeroMemory(samples.data(),samples.size()*sizeof(short));}
+    } erase{pcm};
+    size_t used=0;
+    int peak=0;
+    std::wstring upstream;
+    {
+        ComPtr<IMMDeviceEnumerator> enumerator;
+        ComPtr<IMMDeviceCollection> devices;
+        ComPtr<IAudioClient> input;
+        UINT count=0;
+        if(FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator),nullptr,CLSCTX_ALL,IID_PPV_ARGS(&enumerator))) ||
+           FAILED(enumerator->EnumAudioEndpoints(eCapture,DEVICE_STATE_ACTIVE,&devices)) ||
+           FAILED(devices->GetCount(&count))) throw L"R01 无法获取录音设备";
+        for(UINT i=0;i<count;i++){
+            ComPtr<IMMDevice> device;
+            ComPtr<IPropertyStore> props;
+            if(FAILED(devices->Item(i,&device)) || FAILED(device->OpenPropertyStore(STGM_READ,&props)))continue;
+            PROPVARIANT v{};
+            bool match=SUCCEEDED(props->GetValue(PKEY_Device_FriendlyName,&v)) &&
+                v.vt==VT_LPWSTR && v.pwszVal && wcsstr(v.pwszVal,L"Redmi G Pro 27U Microphone");
+            PropVariantClear(&v);
+            if(!match)continue;
+            if(input) throw L"R02 检测到多个显示器输入，请先退出重复运行的程序";
+            if(FAILED(device->Activate(__uuidof(IAudioClient),CLSCTX_ALL,nullptr,
+                reinterpret_cast<void**>(input.GetAddressOf()))))throw L"R03 无法打开显示器输入，请检查麦克风权限";
+        }
+        if(!input)throw L"R02 未找到 Redmi USB 输入，请等设备就绪并检查 USBip";
+        auto hr=input->Initialize(AUDCLNT_SHAREMODE_SHARED,AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,1000000,0,&fmt,nullptr);
+        if(hr==E_ACCESSDENIED)throw L"R03 请在 Windows 隐私设置允许桌面应用使用麦克风";
+        ComPtr<IAudioCaptureClient> reader;
+        if(FAILED(hr) || FAILED(input->GetService(IID_PPV_ARGS(&reader))) || stopped() || FAILED(input->Start()))
+            throw L"R04 无法启动录音，请关闭独占麦克风的应用后重试";
+        Set(L"正在录制 5 秒，请说话，随后自动回放");
+        auto deadline=GetTickCount64()+7000;
+        while(used<pcm.size() && GetTickCount64()<deadline && !stopped()){
+            BYTE* data=nullptr;
+            UINT32 n=0;
+            DWORD flags=0;
+            hr=reader->GetBuffer(&data,&n,&flags,nullptr,nullptr);
+            if(hr==AUDCLNT_S_BUFFER_EMPTY){Sleep(10);continue;}
+            if(FAILED(hr))throw L"R05 录音设备已断开";
+            auto take=(std::min)(size_t(n),pcm.size()-used);
+            if(data && !(flags&AUDCLNT_BUFFERFLAGS_SILENT))
+                std::memcpy(pcm.data()+used,data,take*sizeof(short));
+            if(FAILED(reader->ReleaseBuffer(n)))throw L"R05 录音设备已断开";
+            for(size_t k=0;k<take;k++)peak=(std::max)(peak,std::abs(int(pcm[used+k])));
+            used+=take;
+        }
+        upstream=MonitorMic::Status();
+        input->Stop();
+    }
+    if(stopped())return;
+    if(used!=pcm.size())throw L"R05 Windows 未交付完整录音，请重新连接";
+    if(peak<32){
+        if(upstream==GProUsb::live)throw L"R06 电脑收到信号，但 Windows 输入静音，请检查输入音量及静音开关";
+        Set(L"R07 Windows 录音近乎静音 · "+upstream);
+        return;
+    }
+    Set(L"正在用默认播放设备回放 · 峰值 "+std::to_wstring(SignalMeter::Db(peak))+L" dBFS");
+    HWAVEOUT out{};
+    WAVEHDR header{};
+    header.lpData=reinterpret_cast<char*>(pcm.data());
+    header.dwBufferLength=DWORD(used*sizeof(short));
+    constexpr auto error=L"R08 录音有信号，无法回放，请检查默认播放设备";
+    if(waveOutOpen(&out,WAVE_MAPPER,&fmt,0,0,CALLBACK_NULL))throw error;
+    bool prepared=!waveOutPrepareHeader(out,&header,sizeof(header));
+    bool ok=prepared && !waveOutWrite(out,&header,sizeof(header));
+    auto deadline=GetTickCount64()+7000;
+    while(ok && !(header.dwFlags&WHDR_DONE) && !stopped() && GetTickCount64()<deadline) Sleep(20);
+    ok=ok && (header.dwFlags&WHDR_DONE);
+    waveOutReset(out);
+    if(prepared)waveOutUnprepareHeader(out,&header,sizeof(header));
+    waveOutClose(out);
+    if(!ok)throw error;
+    Set(L"已回放 Windows 录音 · 峰值 "+std::to_wstring(SignalMeter::Db(peak))+L" dBFS · 未保存");
 }

@@ -42,9 +42,12 @@ final class MicCapture {
             // The actual route is checked before delivering every frame.
             record.setPreferredDevice(mic);
             int session = record.getAudioSessionId();
-            try { if (AcousticEchoCanceler.isAvailable()) fx.add(AcousticEchoCanceler.create(session)); } catch (RuntimeException ignored) {}
-            try { if (NoiseSuppressor.isAvailable()) fx.add(NoiseSuppressor.create(session)); } catch (RuntimeException ignored) {}
-            try { if (AutomaticGainControl.isAvailable()) fx.add(AutomaticGainControl.create(session)); } catch (RuntimeException ignored) {}
+            // Keep standard capture independent of the communication processing chain.
+            if (source == VOICE) {
+                try { if (AcousticEchoCanceler.isAvailable()) fx.add(AcousticEchoCanceler.create(session)); } catch (RuntimeException ignored) {}
+                try { if (NoiseSuppressor.isAvailable()) fx.add(NoiseSuppressor.create(session)); } catch (RuntimeException ignored) {}
+                try { if (AutomaticGainControl.isAvailable()) fx.add(AutomaticGainControl.create(session)); } catch (RuntimeException ignored) {}
+            }
             for (AudioEffect effect : fx) if (effect != null) try { effect.setEnabled(true); } catch (RuntimeException ignored) {}
             if (stop.getAsBoolean()) return;
             record.startRecording();

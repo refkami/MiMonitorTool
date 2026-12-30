@@ -18,8 +18,10 @@ namespace MonitorMic {
         std::wstring result;
         std::thread worker;
         void Set(std::wstring value);
+        void RecordAndPlay();
         void Run(std::wstring address, std::wstring code);
     public:
+        void Listen();
         void Start(std::wstring address, std::wstring code);
         void Cancel();
         std::wstring Status();

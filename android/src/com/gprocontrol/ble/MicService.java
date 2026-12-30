@@ -135,12 +135,22 @@ public final class MicService extends Service {
 
     private void capture(MicStream stream) throws Exception {
         int source = MicCapture.selected(this);
-        update("正在采集 · " + MicCapture.name(source) + " · 可随时关闭");
-        MicCapture.read(this, source, () -> closing, pcm -> {
-            lastWrite = SystemClock.elapsedRealtime();
-            try { stream.send(pcm); }
-            finally { lastWrite = 0; }
-        });
+        for (int attempt = 0; attempt < 2 && !closing; attempt++) {
+            MicLevels.Startup startup = new MicLevels.Startup();
+            update((attempt == 0 ? "正在采集" : "原模式连续静音，已切换") + " · " + MicCapture.name(source));
+            boolean first = attempt == 0;
+            MicCapture.read(this, source, () -> closing || (first && startup.empty), pcm -> {
+                startup.observe(pcm);
+                lastWrite = SystemClock.elapsedRealtime();
+                try { stream.send(pcm); }
+                finally { lastWrite = 0; }
+            });
+            if (closing || !startup.empty) return;
+            if (getSystemService(android.media.AudioManager.class).isMicrophoneMute()) {
+                throw new MicCapture.Unavailable("M07 · 机身输入全静音，请检查隐私开关和其他录音应用");
+            }
+            source = source == MicCapture.VOICE ? MicCapture.STANDARD : MicCapture.VOICE;
+        }
     }
 
     @Override public synchronized void onDestroy() {

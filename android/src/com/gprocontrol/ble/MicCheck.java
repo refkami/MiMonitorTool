@@ -48,7 +48,7 @@ final class MicCheck {
 
     private void run() {
         StringBuilder lines = new StringBuilder();
-        int best = 0;
+        int best = 0, bestScore = 0;
         for (int source : new int[]{MicCapture.VOICE, MicCapture.STANDARD}) {
             if (cancelled || MicService.armed) return;
             MicLevels levels = new MicLevels();
@@ -74,7 +74,11 @@ final class MicCheck {
                             });
                         });
                 lines.append(label).append("：").append(levels.summary()).append('\n');
-                if (levels.score() > 0 && best == 0) best = source;
+                int score = levels.score();
+                if (score > bestScore) {
+                    bestScore = score;
+                    best = source;
+                }
             } catch (MicCapture.Unavailable e) {
                 lines.append(label).append("：").append(e.getMessage()).append('\n');
                 if (e.getMessage().startsWith("M01")) break;

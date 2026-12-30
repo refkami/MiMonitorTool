@@ -376,15 +376,21 @@ StackPanel SettingsWindow::BuildConnectionTab()
     actionsMic.Children().Append(stopMic);
     actionsMic.Children().Append(driverMic);
     micPanel.Children().Append(actionsMic);
+    Button listen;
+    listen.Content(box_value(L"录音并回放 5 秒 · 仅测试 Redmi USB 麦克风，不保存"));
+    listen.IsEnabled(MonitorMic::Enabled());
+    listen.Click([this](auto const&,auto const&){ m_probe.Listen(); });
+    micPanel.Children().Append(listen);
     micPanel.Children().Append(micStatus);
     m_lanSection.Children().Append(micPanel);
     m_micTimer = m_window.DispatcherQueue().CreateTimer();
     m_micTimer.Interval(std::chrono::milliseconds(250));
-    m_micTimer.Tick([this,micStatus,probeMic](auto const&, auto const&) {
+    m_micTimer.Tick([this,micStatus,probeMic,listen](auto const&, auto const&) {
         bool enabled = MonitorMic::Enabled();
         if (probeMic.IsEnabled() == enabled) probeMic.IsEnabled(!enabled);
+        if (listen.IsEnabled() != enabled) listen.IsEnabled(enabled);
         auto result = m_probe.Status();
-        hstring value(enabled ? MonitorMic::Status() : result.empty() ? std::wstring(L"电脑接收已关闭") : result);
+        hstring value(result.empty() ? MonitorMic::Status() : enabled ? MonitorMic::Status()+L"\n"+result : result);
         if (micStatus.Text() != value) micStatus.Text(value);
     });
 

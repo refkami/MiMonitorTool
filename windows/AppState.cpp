@@ -226,7 +226,7 @@ void AppState::PollWindowsHdr()
     m_displayRefreshHz = newHz;
     bool modelChanged = UpdateResolvedModel() || modeChanged;
 
-    auto hdr = target ? HdrMonitor::QueryWindowsHdrEnabled(target->deviceName) : std::nullopt;
+    auto hdr = HdrMonitor::QueryWindowsHdrEnabled(target ? target->deviceName : L"");
     if (!target || !hdr)
     {
         // Monitor turned off or disconnected: reset baseline so power-on is not treated as an HDR toggle
@@ -263,7 +263,6 @@ void AppState::PollWindowsHdr()
 void AppState::HoldParam(std::string const& key, std::chrono::milliseconds duration)
 {
     ++m_paramWriteRevision;
-    if (key=="source") ++m_sourceRevision;
     m_paramHoldUntil[key] = std::chrono::steady_clock::now() + duration;
 }
 
@@ -324,8 +323,7 @@ void AppState::RestoreHeldParams(GPro::MonitorState const& prev, std::chrono::st
 
 void AppState::Refresh(bool fromTimer)
 {
-    // The tray has a dedicated 3 s HDR timer. Manual refresh still queries immediately.
-    if (!fromTimer) PollWindowsHdr();
+    PollWindowsHdr();
     if (IsCompanion())
     {
         if (!fromTimer)
@@ -430,7 +428,7 @@ void AppState::PollOnce(GPro::MonitorState polled, bool needDeploy, bool full, u
         }
         else if (paramRevision == self->m_paramWriteRevision)
         {
-            bool preserveBacklight = now < self->m_backlightHoldUntil || self->m_draggingBacklight || self->m_backlightWrites.Busy();
+            bool preserveBacklight = now < self->m_backlightHoldUntil || self->m_draggingBacklight;
             bool preserveVolume = (volumeRevision != self->m_volumeRevision) || self->m_draggingVolume ||
                                   (self->m_volumeQueue && self->m_volumeQueue->Busy()) || now < self->m_volumeHoldUntil;
             GPro::MonitorState prev = self->m_monitor;
@@ -466,8 +464,6 @@ void AppState::PollOnce(GPro::MonitorState polled, bool needDeploy, bool full, u
 void AppState::DeviceChanged()
 {
     ++m_connection;
-    m_backlightWrites.Reset();
-    ++m_sourceRevision;
     StopBluetooth();
     auto mode = Config::Mode();
     m_lan = (mode == Config::ConnectionMode::Lan);
@@ -501,14 +497,13 @@ void AppState::SwitchSource(int sourceId)
     if (!m_online) return;
     m_monitor.source = sourceId;
     HoldParam("source", std::chrono::milliseconds(3000));
-    auto revision=m_sourceRevision;
     Notify();
     if (IsCompanion())
     {
         auto weak = weak_from_this();
-        SendBluetooth(Ble::Command::Source, sourceId, [weak, sourceId, revision](auto reply) {
+        SendBluetooth(Ble::Command::Source, sourceId, [weak, sourceId](auto reply) {
             auto self = weak.lock();
-            if (!self || !self->m_online || !reply || revision!=self->m_sourceRevision) return;
+            if (!self || !self->m_online || !reply) return;
             if (reply->source) self->m_monitor.source = *reply->source;
             else if (reply->ok) self->m_monitor.source = sourceId;
             self->RefreshBluetooth(false, self->m_bleError, Ble::Command::Source);
@@ -518,14 +513,14 @@ void AppState::SwitchSource(int sourceId)
     auto self = shared_from_this();
     auto connection = m_connection.load();
     auto initialSnap = m_monitor;
-    std::thread([self, initialSnap, sourceId, connection, revision]() mutable {
+    std::thread([self, initialSnap, sourceId, connection]() mutable {
         if (connection != self->m_connection) return;
         if (!Adb::Connect()) return;
         Device::SwitchSource(sourceId);
         std::this_thread::sleep_for(std::chrono::milliseconds(900));
         Device::QueryQuickStateAdb(initialSnap);
-        self->Post([self, st = initialSnap, sourceId, connection, revision] {
-            if (connection != self->m_connection || revision!=self->m_sourceRevision) return;
+        self->Post([self, st = initialSnap, sourceId, connection] {
+            if (connection != self->m_connection) return;
             self->m_monitor.source = GPro::IsValidSource(st.source) ? st.source : sourceId;
             self->Notify();
         });
@@ -654,8 +649,8 @@ void AppState::SetBacklight(int target)
         m_bleBacklightInFlight = true;
         m_monitor.backlight = predicted;
         SendBluetooth(Ble::Command::Backlight, predicted, [this, revision](auto response) {
-            if (revision != m_bleBacklightRevision) return;
             if (response && response->backlight) m_lastKnownBacklight = *response->backlight;
+            if (revision != m_bleBacklightRevision) return;
             m_bleBacklightInFlight = false;
             if (!m_draggingBacklight && m_lastKnownBacklight > 0) m_monitor.backlight = m_lastKnownBacklight;
         });
@@ -663,44 +658,27 @@ void AppState::SetBacklight(int target)
         return;
     }
     if (!m_online) return;
-    ++m_paramWriteRevision;
     m_lastKnownBacklight = predicted;
     m_monitor.backlight = predicted;
     Notify();
-    if (auto job=m_backlightWrites.Submit(predicted)) WriteBacklight(*job);
-}
-
-void AppState::WriteBacklight(LatestWrite::Job job)
-{
-    auto self=shared_from_this();
-    auto connection=m_connection.load();
-    bool needDeploy=!m_jarReady;
-    auto complete=[self,job,connection](bool ok,bool deployed) {
-        if (connection!=self->m_connection) return;
-        if (deployed) self->m_jarReady=true;
-        auto current=self->m_backlightWrites.Current(job);
-        auto next=self->m_backlightWrites.Finish(job);
-        if (next) self->WriteBacklight(*next);
-        else if (!ok && current) {
-            self->m_backlightHoldUntil={};
-            Log::Line(L"ADB brightness failed, refreshing from monitor");
-            self->Refresh(true);
+    auto self = shared_from_this();
+    auto connection = m_connection.load();
+    bool needDeploy = !m_jarReady;
+    std::thread([self, predicted, connection, needDeploy] {
+        if (connection != self->m_connection) return;
+        if (needDeploy && Mtk::DeployAllJars())
+            self->Post([self, connection] { if (connection == self->m_connection) self->m_jarReady = true; });
+        if (!Mtk::SetBacklight(predicted))
+        {
+            Log::Line(L"ADB: SetBacklight failed, re-deploying JARs and retrying");
+            if (Mtk::DeployAllJars())
+            {
+                self->Post([self, connection] { if (connection == self->m_connection) self->m_jarReady = true; });
+                if (!Mtk::SetBacklight(predicted))
+                    Log::Line(L"ADB: SetBacklight retry failed for value=" + std::to_wstring(predicted));
+            }
         }
-    };
-    try {
-        std::thread([self,job,connection,needDeploy,complete] {
-            bool ok=false,deployed=false;
-            try {
-                if(connection==self->m_connection && needDeploy) deployed=Mtk::DeployAllJars();
-                if(connection==self->m_connection) ok=Mtk::SetBacklight(job.value);
-                if(!ok && connection==self->m_connection && Mtk::DeployAllJars()){
-                    deployed=true;
-                    if(connection==self->m_connection) ok=Mtk::SetBacklight(job.value);
-                }
-            } catch (...) {ok=false;}
-            self->Post([complete,ok,deployed]{complete(ok,deployed);});
-        }).detach();
-    } catch (...) { complete(false,false); }
+    }).detach();
 }
 
 void AppState::ToggleMute()
@@ -1473,8 +1451,6 @@ void AppState::StartBluetooth()
 
 void AppState::StopBluetooth()
 {
-    ++m_companionSession;
-    m_fullRefreshPending=false;
     StopLan();
     if (auto ble = std::exchange(m_ble, nullptr))
     {
@@ -1502,8 +1478,6 @@ void AppState::BluetoothStatus(Ble::Status status)
     if (m_online) RefreshBluetooth(true);
     else
     {
-        ++m_companionSession;
-        m_fullRefreshPending=false;
         CancelBluetoothVolume();
         m_bleVolumeInFlight = m_bleStateInFlight = m_bleBacklightInFlight = false;
         m_bleMutePending = 0;
@@ -1520,8 +1494,8 @@ void AppState::BluetoothStatus(Ble::Status status)
 
 void AppState::SendBluetooth(Ble::Command command, int value, Ble::Client::Completion completion)
 {
-    auto wrapped = [this, command, session=m_companionSession, completion = std::move(completion)](auto reply) {
-        if (!m_online || session!=m_companionSession) return;
+    auto wrapped = [this, command, completion = std::move(completion)](auto reply) {
+        if (!m_online) return;
         m_bleError = reply ? reply->error : Ble::Error::Unfinished;
         m_bleCommand = command;
         if (m_bleError != Ble::Error::None)
@@ -1541,8 +1515,8 @@ void AppState::SendBluetooth(Ble::Command command, int value, Ble::Client::Compl
 
 void AppState::SendBluetoothRaw(Ble::Command command, std::string line, Ble::Client::Completion completion)
 {
-    auto wrapped = [this, command, session=m_companionSession, completion = std::move(completion)](auto reply) {
-        if (!m_online || session!=m_companionSession) return;
+    auto wrapped = [this, command, completion = std::move(completion)](auto reply) {
+        if (!m_online) return;
         m_bleError = reply ? reply->error : Ble::Error::Unfinished;
         m_bleCommand = command;
         if (m_bleError != Ble::Error::None)
@@ -1562,17 +1536,15 @@ void AppState::SendBluetoothRaw(Ble::Command command, std::string line, Ble::Cli
 
 void AppState::RefreshBluetooth(bool full, Ble::Error retainedError, Ble::Command command)
 {
-    if (m_bleStateInFlight) { m_fullRefreshPending |= full; return; }
+    if (m_bleStateInFlight) return;
     m_bleStateInFlight = true;
     auto cmd = full ? Ble::Command::FullState : Ble::Command::State;
     SendBluetooth(cmd, 0, [this, retainedError, command](auto reply) {
         m_bleStateInFlight = false;
-        if (reply && reply->ok) {
-            ApplyBluetoothState(*reply);
-            m_bleError = retainedError;
-            m_bleCommand = command;
-        }
-        if (std::exchange(m_fullRefreshPending,false)) RefreshBluetooth(true);
+        if (!reply || !reply->ok) return;
+        ApplyBluetoothState(*reply);
+        m_bleError = retainedError;
+        m_bleCommand = command;
     });
 }
 
@@ -1632,7 +1604,8 @@ void AppState::FlushBluetoothVolume()
     m_bleVolumeInFlight = true;
     SendBluetooth(Ble::Command::Volume, target, [this, revision](auto reply) {
         m_bleVolumeInFlight = false;
-        if (revision == m_bleAudioRevision) { RecordBluetoothAudio(reply); ReconcileBluetoothAudio(); }
+        RecordBluetoothAudio(reply);
+        if (revision == m_bleAudioRevision) ReconcileBluetoothAudio();
         FlushBluetoothVolume();
         if (OnBluetoothDeadlineChanged) OnBluetoothDeadlineChanged();
     });

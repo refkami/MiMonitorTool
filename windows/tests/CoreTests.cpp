@@ -3,7 +3,6 @@
 #include "../PanelPlacement.h"
 #include "../PresetEngine.h"
 #include "../UpdateCore.h"
-#include "../LatestWrite.h"
 #include "../VolumeKeyPolicy.h"
 #include "../VolumeSyncQueue.h"
 
@@ -25,23 +24,6 @@ static int g_passed = 0;
     } \
     ++g_passed; \
 } while (0)
-
-static int TestLatestWrite()
-{
-    LatestWrite q;
-    auto first=q.Submit(10);
-    CHECK(first && q.Current(*first));
-    for (int i=1;i<=100000;i++) if(q.Submit(i)) return 1;
-    CHECK(!q.Current(*first));
-    auto last=q.Finish(*first);
-    CHECK(last && last->value==100000 && q.Current(*last));
-    q.Reset();
-    auto next=q.Submit(25);
-    CHECK(!q.Finish(*last) && next && q.Current(*next));
-    CHECK(!q.Submit(61) && !q.Submit(25));
-    CHECK(!q.Finish(*next) && !q.Busy());
-    return 0;
-}
 
 static int TestMonitorMappings()
 {
@@ -426,7 +408,6 @@ static int TestUpdateCore()
 
 int main()
 {
-    if (TestLatestWrite() != 0) return 1;
     if (TestMonitorMappings() != 0) return 1;
     if (TestPresetEngine() != 0) return 1;
     if (TestBleProtocol() != 0) return 1;

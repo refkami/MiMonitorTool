@@ -33,6 +33,8 @@ final class LanControlServer {
     private static final String DISCOVERY_REQUEST = "GPRO_DISCOVER_V1";
     private static final int MAX_LINE_BYTES = 2048;
     private static final int MAX_CLIENTS = 8;
+    // Reply before the desktop 10 s receive deadline, even on a stalled TV worker.
+    private static final int COMMAND_MS = 8000;
     private static final int CLIENT_SO_TIMEOUT_MS = 60_000;
     private static final int AUTH_MAX_FAILURES = 5;
     private static final long AUTH_COOLDOWN_MS = 15_000;
@@ -224,7 +226,7 @@ final class LanControlServer {
 
         AtomicReference<byte[]> result = new AtomicReference<>();
         CountDownLatch latch = new CountDownLatch(1);
-        long expires = SystemClock.elapsedRealtime() + 12000;
+        long expires = SystemClock.elapsedRealtime() + COMMAND_MS;
         Runnable command = () -> {
             try {
                 if (!running || socket.isClosed() || !activeClients.contains(socket)
@@ -243,9 +245,9 @@ final class LanControlServer {
                     .getBytes(StandardCharsets.UTF_8);
         }
         try {
-            if (!latch.await(12, TimeUnit.SECONDS)) {
+            if (!latch.await(COMMAND_MS, TimeUnit.MILLISECONDS) || result.get() == null) {
                 worker.removeCallbacks(command);
-                timedOut[0] = true;
+                timedOut[0] = isAuth; // Close only on uncertain authentication. One worker serializes controls.
                 return "{\"ok\":false,\"cmd\":\"TIMEOUT\",\"err\":\"timeout\"}\n"
                         .getBytes(StandardCharsets.UTF_8);
             }

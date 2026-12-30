@@ -10,7 +10,6 @@
 
 #include "BleClient.h"
 #include "LanClient.h"
-#include "LatestWrite.h"
 #include "PresetEngine.h"
 #include "TrayProtocol.h"
 #include "UpdateCore.h"
@@ -144,10 +143,6 @@ private:
     int m_restoreVolume{ 1 };
     uint64_t m_volumeRevision{ 0 };
     uint64_t m_paramWriteRevision{ 0 };
-    uint64_t m_sourceRevision{}, m_companionSession{};
-    bool m_fullRefreshPending{};
-    LatestWrite m_backlightWrites;
-    void WriteBacklight(LatestWrite::Job job);
     std::map<std::string, std::chrono::steady_clock::time_point> m_paramHoldUntil;
 
     std::wstring m_hudTitle;

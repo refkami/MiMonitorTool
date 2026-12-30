@@ -2,6 +2,16 @@ package com.gprocontrol.ble;
 
 /** Ten-millisecond mono LE16 frames. Retains only peak and histogram data. */
 final class MicLevels {
+    // Only digitally empty startup frames count. A quiet room is not a failed source.
+    static final class Startup {
+        private int zeros;
+        boolean empty;
+        void observe(byte[] frame) {
+            if (zeros < 0 || empty) return;
+            if (peak(frame) != 0) zeros = -1;
+            else empty = ++zeros >= 200;
+        }
+    }
     private int peak, window, frames;
     private final int[] histogram = new int[97];
     static int peak(byte[] frame) {
