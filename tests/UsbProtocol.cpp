@@ -7,7 +7,7 @@
 #define assert(expr) do { if(!(expr)) { std::fprintf(stderr,"Line %d failed: %s, WSA %d\n",__LINE__,#expr,WSAGetLastError());std::exit(1); } }while(0)
 namespace GProUsb {
 struct Probe {
-    static void run() {
+    static void run(U frames) {
         Sock listener,peer;
         Bridge b;
         sockaddr_in addr{};
@@ -49,7 +49,7 @@ struct Probe {
         auto started=Clock::now();
         alt(1);
         std::array<B,960> f{},expected{};
-        for(U n=0;n<301;n++){
+        for(U n=0;n<frames;n++){
             Bytes h(48+160);
             put(h.data(),1);put(h.data()+4,n+1);put(h.data()+12,1);put(h.data()+16,1);
             put(h.data()+24,960);put(h.data()+32,10);
@@ -74,9 +74,9 @@ struct Probe {
         assert(stale);
         assert(!b.requested());
         auto ms=std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now()-started).count();
-        printf("Stream: %lld ms for 3010 ms of audio\n",ms);
+        printf("Stream: %lld ms for %u ms of audio\n",ms,frames*10);
         fflush(stdout);
-        assert(ms>=2950 && ms<3300);
+        assert(ms>=frames*10-60 && ms<frames*10+300+frames/10);
         Bytes request(64);
         put(request.data(),1);put(request.data()+12,1);put(request.data()+16,1);
         put(request.data()+24,96);put(request.data()+32,1);put(request.data()+52,96);
@@ -92,17 +92,18 @@ struct Probe {
             alt(0);
         }
         puts("PASS: fast close and reopen rejects stale audio across 30 sessions");
-        puts("PASS: 3010 USB/IP isochronous packets, byte-exact PCM and release");
+        printf("PASS: %u USB/IP isochronous packets, byte-exact PCM and release\n",frames*10);
     }
 };
 }
-int main(){
+int main(int argc,char** argv){
+    const unsigned frames=(argc==2 && std::string(argv[1])=="--soak")?12000:301;
     WSADATA data{};
     if(WSAStartup(MAKEWORD(2,2),&data))return 1;
     auto started=GProUsb::Clock::now();
-    GProUsb::Probe::run();
+    GProUsb::Probe::run(frames);
     auto ms=std::chrono::duration_cast<std::chrono::milliseconds>(GProUsb::Clock::now()-started).count();
     printf("Including idle shutdown: %lld ms\n",ms);
-    assert(ms<4000);
+    assert(ms<frames*10+1000+frames/10);
     WSACleanup();
 }

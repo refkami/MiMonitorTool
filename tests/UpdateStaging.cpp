@@ -1,8 +1,7 @@
 // The same feed parser, temporary file and SHA-256 verification as the tray.
 // Does not launch any executable.
 #define NOMINMAX
-#define GPRO_TEST_UPDATER
-#include "../windows/UpdateChecker.cpp"
+#include "../windows/UpdateStaging.h"
 #include <cassert>
 #include <cstdio>
 #include <fstream>

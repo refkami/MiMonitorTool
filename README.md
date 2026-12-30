@@ -1,5 +1,7 @@
 # GProControl — Redmi G Pro 显示器桌面控制中心（Windows / macOS）
 
+> [usb.3 候选版验收与诊断](docs/usb3-validation.md)
+
 > [Windows 和电视测试版更新及首次切换说明](docs/preview-updates.md)
 
 > 本分支集成了 [27U 机身麦克风](docs/microphone.md)，自检和传输测试免驱动，Windows x64 测试安装包内可选免费 USBip 组件作为系统输入，无需 VB-CABLE，尚未完成真机验收。下面的下载链接及实测记录属于上游。修订内容、离线测试和设备验收见 [修订说明](docs/repair.md)。仅在可信内网使用，控制码随控制连接明文传输，麦克风独立认证。见 [性能测试与验收](docs/performance.md)。

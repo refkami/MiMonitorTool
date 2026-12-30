@@ -7,6 +7,8 @@ permissions:
   contents: read
 jobs:
   signed-driver:
+    outputs:
+      recording: ${{ steps.record.outputs.recording }}
     runs-on: windows-2022
     timeout-minutes: 12
     steps:
@@ -24,7 +26,7 @@ jobs:
           cl /EHsc /O2 /std:c++17 tests\UsbStress.cpp || exit /b 1
           UsbStress.exe || exit /b 1
           cl /EHsc /utf-8 /std:c++17 tests\UsbProtocol.cpp || exit /b 1
-          UsbProtocol.exe || exit /b 1
+          UsbProtocol.exe --soak || exit /b 1
           cl /EHsc /MT /utf-8 /std:c++17 tests\UsbAttach.cpp || exit /b 1
       - uses: actions/upload-artifact@v4
         with:
@@ -34,6 +36,7 @@ jobs:
       - name: Verify Microsoft signatures on disposable runner
         run: ./tests/UsbDriver.ps1
       - name: Record synthetic tone through Windows WASAPI
+        id: record
         shell: powershell
         run: |
           Start-Service AudioEndpointBuilder
@@ -180,8 +183,11 @@ jobs:
           name: GProControl-USB-TV
           path: updates/GProControlBLE.apk
   preview:
-    needs: [desktop, tv]
-    if: github.repository == 'refkami/MiMonitorTool' && github.ref == 'refs/heads/feature/free-usb-microphone'
+    needs: [desktop, tv, signed-driver]
+    if: >-
+      !cancelled() && needs.desktop.result == 'success' && needs.tv.result == 'success' &&
+      (needs.signed-driver.result == 'success' || needs.signed-driver.outputs.recording == 'access-denied') &&
+      github.repository == 'refkami/MiMonitorTool' && github.ref == 'refs/heads/feature/free-usb-microphone'
     permissions:
       contents: write
       actions: read
