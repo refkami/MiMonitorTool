@@ -17,7 +17,7 @@ final class TvUpdate {
     static final String REPO="refkami/MiMonitorTool";
     static final String APK="GProControlBLE.apk";
     private boolean busy;
-    private boolean visible(Activity a){return !a.isFinishing() && !a.isDestroyed() && a.hasWindowFocus();}
+    private boolean visible(Activity a){return !a.isFinishing() && !a.isDestroyed() && !a.isChangingConfigurations();}
 
     static String[] latest(String json) throws Exception {
         JSONArray list=new JSONArray(json);

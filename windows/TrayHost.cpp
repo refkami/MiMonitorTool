@@ -24,6 +24,7 @@ namespace
     constexpr UINT_PTR BluetoothTimer    = 5;
     constexpr UINT_PTR HdrPollTimer      = 6;
     constexpr UINT_PTR UpdateCheckTimer  = 7;
+    constexpr UINT_PTR DisplayChangeTimer = 8;
     constexpr ULONGLONG UiStartupTimeoutMs = 15000;
 
     struct CallbackQueue
@@ -153,7 +154,8 @@ namespace
             if (msg == WM_CLOSE || (msg == WM_ENDSESSION && w)) { PostQuitMessage(0); return 0; }
             if (msg == WM_DISPLAYCHANGE)
             {
-                host.state->PollWindowsHdr();
+                // Coalesce resolution/refresh/colour changes from one EDID transition.
+                if (!SetTimer(hwnd, DisplayChangeTimer, 180, nullptr)) host.state->PollWindowsHdr();
                 return 0;
             }
             if (msg == WM_POWERBROADCAST && w == PBT_APMSUSPEND)
@@ -209,6 +211,10 @@ namespace
                         host.StopUi(ERROR_TIMEOUT);
                     }
                     host.state->Refresh(true);
+                    return 0;
+                case DisplayChangeTimer:
+                    KillTimer(hwnd, DisplayChangeTimer);
+                    host.state->PollWindowsHdr();
                     return 0;
                 case HdrPollTimer:
                     host.state->PollWindowsHdr();

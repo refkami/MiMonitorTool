@@ -25,6 +25,35 @@ using namespace winrt::Microsoft::UI::Xaml::Media;
 
 namespace
 {
+    void RunDiagnostic(Button button, TextBox report, bool online)
+    {
+        button.IsEnabled(false);
+        report.Visibility(Visibility::Visible);
+        report.Text(L"正在检查本机状态…");
+        auto queue=button.DispatcherQueue();
+        auto deliver=[weakButton=winrt::make_weak(button),weakBox=winrt::make_weak(report)](std::wstring const& text) {
+            if(auto btn=weakButton.get()) btn.IsEnabled(true);
+            if(auto box=weakBox.get()){
+                box.Text(hstring(text));
+                box.SelectAll();
+            }
+        };
+        try {
+            std::thread([queue,deliver,online] {
+                std::wstring message;
+                auto hr=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
+                try {
+                    message=L"GProControl "+Config::Utf8ToWide(GPRO_APP_VERSION)+L" · Windows x64\r\n"+
+                        MonitorMic::Diagnostic(online);
+                } catch (...) { message=L"D10 未能读取本机状态，请重试。"; }
+                if(SUCCEEDED(hr))CoUninitialize();
+                try {
+                    queue.TryEnqueue([deliver,message=std::move(message)]{deliver(message);});
+                } catch (...) { /* Settings process is shutting down. */ }
+            }).detach();
+        } catch (...) { deliver(L"D10 无法启动诊断，请重试。"); }
+    }
+
     constexpr uint32_t kModChoices[] = {
         0,
         GPro::kModControl | GPro::kModAlt,
@@ -1044,6 +1073,20 @@ StackPanel SettingsWindow::BuildSystemTab()
     driverNote.FontSize(12);
     updateCard.Children().Append(driverNote);
     tab.Children().Append(updateCard);
+
+    Button diagnose;
+    diagnose.Content(box_value(L"一键诊断 · 查看脱敏报告"));
+    TextBox report;
+    report.Header(box_value(L"仅本地检查，不录音、不上传。可选中文字复制。"));
+    report.IsReadOnly(true);
+    report.AcceptsReturn(true);
+    report.TextWrapping(TextWrapping::Wrap);
+    report.Visibility(Visibility::Collapsed);
+    diagnose.Click([this,report](auto const& sender,auto const&) {
+        RunDiagnostic(sender.template as<Button>(),report,m_lastSnapshot.online);
+    });
+    tab.Children().Append(diagnose);
+    tab.Children().Append(report);
 
     Button openLogsBtn;
     openLogsBtn.Content(box_value(L"打开操作日志目录"));

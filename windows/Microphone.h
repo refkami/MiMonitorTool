@@ -10,6 +10,7 @@ namespace MonitorMic {
     void PowerChanged(bool sleeping);
     bool Enabled();
     std::wstring Status();
+    std::wstring Diagnostic(bool online);
 
     class Probe {
         std::atomic<bool> cancelled{false}, active{false};

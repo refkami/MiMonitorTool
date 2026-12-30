@@ -1,4 +1,10 @@
+#ifndef GPRO_TEST_UPDATER
 #include "pch.h"
+#else
+#include <windows.h>
+#include <thread>
+#include <winrt/Windows.Foundation.Collections.h>
+#endif
 #include "UpdateChecker.h"
 #include <winhttp.h>
 #include <winrt/Windows.Data.Json.h>
@@ -53,14 +59,12 @@ namespace
         }
     }
 
-    GProUpdate::ReleaseInfo Latest()
+    GProUpdate::ReleaseInfo ParseFeed(std::string const& json)
     {
-        std::string json;
-        Get(true,to_hstring(GProUpdate::kLatestReleaseApiPath).c_str(),2097152,
-            [&](uint8_t* data,DWORD n){json.append(reinterpret_cast<char*>(data),n);});
         auto list=winrt::Windows::Data::Json::JsonArray::Parse(to_hstring(json));
         GProUpdate::ReleaseInfo best;
         for(auto const& value:list){
+            if(value.ValueType()!=winrt::Windows::Data::Json::JsonValueType::Object)continue;
             auto item=value.GetObject();
             if(item.GetNamedBoolean(L"draft",true)||!item.GetNamedBoolean(L"prerelease",false))continue;
             auto candidate=GProUpdate::Preview(to_string(item.GetNamedString(L"tag_name",L"")),
@@ -72,24 +76,36 @@ namespace
         return best;
     }
 
+    GProUpdate::ReleaseInfo Latest()
+    {
+        std::string json;
+        Get(true,to_hstring(GProUpdate::kLatestReleaseApiPath).c_str(),2097152,
+            [&](uint8_t* data,DWORD n){json.append(reinterpret_cast<char*>(data),n);});
+        return ParseFeed(json);
+    }
+
     struct Staged {
         fs::path dir;
         HANDLE file=INVALID_HANDLE_VALUE;
         bool launched=false;
         ~Staged(){
             if(file!=INVALID_HANDLE_VALUE) CloseHandle(file);
-            if(!launched && !dir.empty()){std::error_code ec;fs::remove_all(dir,ec);}
+            if(!launched && !dir.empty()){
+                std::error_code ec;
+                fs::remove(dir/L"Setup.exe",ec);
+                fs::remove(dir,ec);
+            }
         }
     };
 
-    void Install(GProUpdate::ReleaseInfo const& r)
+    // Keep the verified file open against writers until process creation.
+    template<class Download>
+    void Stage(Staged& tmp, GProUpdate::ReleaseInfo const& r, Download download)
     {
-        if(!r.valid || !GProUpdate::IsNewerVersion(GPRO_APP_VERSION,r.version)) throw L"版本信息已失效";
         GUID id{};
         check_hresult(CoCreateGuid(&id));
         wchar_t guid[40]{};
         StringFromGUID2(id,guid,40);
-        Staged tmp;
         auto root=fs::temp_directory_path()/L"GProControl-Updates";
         fs::create_directories(root);
         auto dir=root/guid;
@@ -98,8 +114,7 @@ namespace
         auto exe=dir/L"Setup.exe";
         tmp.file=CreateFileW(exe.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
         if(tmp.file==INVALID_HANDLE_VALUE)throw L"无法保存安装包";
-        auto asset="/refkami/MiMonitorTool/releases/download/"+r.tagName+"/GProControl-"+r.version+"-Windows-x64-Setup.exe";
-        Get(false,to_hstring(asset).c_str(),150*1024*1024,[&](uint8_t* data,DWORD n){
+        download([&](uint8_t* data,DWORD n){
             DWORD written=0;
             if(!WriteFile(tmp.file,data,n,&written,nullptr)||written!=n)throw L"写入失败，请检查磁盘空间";
         });
@@ -116,6 +131,18 @@ namespace
         }
         auto hex=to_string(CryptographicBuffer::EncodeToHexString(hash.GetValueAndReset()));
         if(_stricmp(hex.c_str(),r.sha256.c_str())!=0)throw L"安装包校验失败，已取消更新";
+    }
+
+    void Install(GProUpdate::ReleaseInfo const& r)
+    {
+        if(!r.valid || !GProUpdate::IsNewerVersion(GPRO_APP_VERSION,r.version)) throw L"版本信息已失效";
+        Staged tmp;
+        Stage(tmp,r,[&](auto sink){
+            auto asset="/refkami/MiMonitorTool/releases/download/"+r.tagName+"/GProControl-"+r.version+"-Windows-x64-Setup.exe";
+            Get(false,to_hstring(asset).c_str(),150*1024*1024,sink);
+        });
+        auto dir=tmp.dir;
+        auto exe=dir/L"Setup.exe";
         STARTUPINFOW si{};si.cb=sizeof(si);
         PROCESS_INFORMATION pi{};
         std::wstring args=L"\""+exe.wstring()+L"\"";

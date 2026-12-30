@@ -101,7 +101,7 @@ final class LanControlServer {
         setStatus("已关闭");
     }
 
-    void disconnectAll() {
+    synchronized void disconnectAll() {
         for (Socket s : activeClients) {
             closeQuietly(s);
         }
@@ -126,16 +126,13 @@ final class LanControlServer {
 
             while (running) {
                 Socket client = ss.accept();
-                if (!running) {
-                    closeQuietly(client);
-                    break;
+                synchronized (this) {
+                    if (!running || activeClients.size() >= MAX_CLIENTS) {
+                        closeQuietly(client);
+                        continue;
+                    }
+                    activeClients.add(client);
                 }
-                if (activeClients.size() >= MAX_CLIENTS) {
-                    Log.w(TAG, "Too many LAN clients, rejecting " + client.getRemoteSocketAddress());
-                    closeQuietly(client);
-                    continue;
-                }
-                activeClients.add(client);
                 Thread t = new Thread(() -> handleClient(client), "GProLAN-Client");
                 t.setDaemon(true);
                 t.start();
@@ -170,7 +167,7 @@ final class LanControlServer {
                     b = in.read();
                 } catch (SocketTimeoutException timeout) {
                     if (++idleTimeouts >= 3) {
-                        Log.i(TAG, "Closing idle LAN client " + remoteIp);
+                        Log.i(TAG, "Closing idle LAN client");
                         break;
                     }
                     continue;
@@ -184,7 +181,7 @@ final class LanControlServer {
                     lineBuf.reset();
 
                     boolean[] timedOut = new boolean[]{false};
-                    byte[] replyBytes = dispatchLine(remoteIp, authorized, line, timedOut);
+                    byte[] replyBytes = dispatchLine(socket, remoteIp, authorized, line, timedOut);
                     if (replyBytes != null) {
                         out.write(replyBytes);
                         out.flush();
@@ -209,7 +206,7 @@ final class LanControlServer {
         }
     }
 
-    private byte[] dispatchLine(String remoteIp, boolean[] authorized, byte[] line, boolean[] timedOut) {
+    private byte[] dispatchLine(Socket socket, String remoteIp, boolean[] authorized, byte[] line, boolean[] timedOut) {
         boolean isAuth = line.length >= 4
                 && line[0] == 'A' && line[1] == 'U' && line[2] == 'T' && line[3] == 'H'
                 && (line.length == 4 || line[4] == ' ');
@@ -227,8 +224,11 @@ final class LanControlServer {
 
         AtomicReference<byte[]> result = new AtomicReference<>();
         CountDownLatch latch = new CountDownLatch(1);
-        boolean posted = worker.post(() -> {
+        long expires = SystemClock.elapsedRealtime() + 12000;
+        Runnable command = () -> {
             try {
+                if (!running || socket.isClosed() || !activeClients.contains(socket)
+                        || SystemClock.elapsedRealtime() >= expires) return;
                 result.set(executor.execute(authorized, line));
             } catch (RuntimeException e) {
                 Log.w(TAG, "LAN command execution error", e);
@@ -237,18 +237,20 @@ final class LanControlServer {
             } finally {
                 latch.countDown();
             }
-        });
-        if (!posted) {
+        };
+        if (!worker.post(command)) {
             return "{\"ok\":false,\"cmd\":\"INTERNAL\",\"err\":\"unavailable\"}\n"
                     .getBytes(StandardCharsets.UTF_8);
         }
         try {
             if (!latch.await(12, TimeUnit.SECONDS)) {
+                worker.removeCallbacks(command);
                 timedOut[0] = true;
                 return "{\"ok\":false,\"cmd\":\"TIMEOUT\",\"err\":\"timeout\"}\n"
                         .getBytes(StandardCharsets.UTF_8);
             }
         } catch (InterruptedException e) {
+            worker.removeCallbacks(command);
             Thread.currentThread().interrupt();
             return null;
         }

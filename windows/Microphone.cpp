@@ -501,3 +501,63 @@ void MonitorMic::Probe::Run(std::wstring address, std::wstring code) {
     } catch (...) { Set(L"测试失败，已断开"); }
     WSACleanup();
 }
+
+// Only fixed labels leave this function. Never append a device name, credential,
+// address, registry string, log line or raw exception to a diagnostic report.
+std::wstring MonitorMic::Diagnostic(bool online)
+{
+    auto address=Config::LanAddress().value_or(L"");
+    auto host=address.substr(0,address.find(L':'));
+    bool configured=PrivateHost(host);
+    Secret secret;
+    bool paired=configured && ReadSecret(host,secret);
+    bool usb=!GProUsb::clientPath().empty();
+    bool enabled=Enabled();
+    auto status=Status();
+    auto blocked=[](HKEY hive,const wchar_t* suffix){
+        auto key=std::wstring(L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\microphone")+suffix;
+        wchar_t value[32]{};
+        DWORD size=sizeof(value);
+        return RegGetValueW(hive,key.c_str(),L"Value",RRF_RT_REG_SZ,nullptr,value,&size)==ERROR_SUCCESS &&
+            !_wcsicmp(value,L"Deny");
+    };
+    bool denied=blocked(HKEY_LOCAL_MACHINE,L"") || blocked(HKEY_CURRENT_USER,L"") ||
+                blocked(HKEY_CURRENT_USER,L"\\NonPackaged");
+    bool found=false,scanned=false;
+    ComPtr<IMMDeviceEnumerator> enumerator;
+    ComPtr<IMMDeviceCollection> devices;
+    UINT count=0;
+    if(SUCCEEDED(CoCreateInstance(__uuidof(MMDeviceEnumerator),nullptr,CLSCTX_ALL,IID_PPV_ARGS(&enumerator))) &&
+       SUCCEEDED(enumerator->EnumAudioEndpoints(eCapture,DEVICE_STATE_ACTIVE,&devices)) &&
+       SUCCEEDED(devices->GetCount(&count))){
+        scanned=true;
+        for(UINT i=0;i<count && !found;i++){
+            ComPtr<IMMDevice> d;
+            ComPtr<IPropertyStore> props;
+            if(FAILED(devices->Item(i,&d)) || FAILED(d->OpenPropertyStore(STGM_READ,&props)))continue;
+            PROPVARIANT v{};
+            if(SUCCEEDED(props->GetValue(PKEY_Device_FriendlyName,&v)) && v.vt==VT_LPWSTR && v.pwszVal)
+                found=wcsstr(v.pwszVal,L"Redmi G Pro 27U Microphone")!=nullptr;
+            PropVariantClear(&v);
+        }
+    }
+    std::wstring report=L"控制连接 ";
+    report+=online?L"在线":L"离线";
+    report+=configured?L" · 已设局域网地址":L" · 未设有效地址";
+    report+=paired?L" · 已存配对凭据":L" · 未存配对凭据";
+    report+=usb?L"\r\nUSBip 程序已检测":L"\r\n未检测到 USBip 程序";
+    report+=!scanned?L" · 无法枚举录音设备":found?L" · 已识别显示器输入":L" · 未检测到显示器输入";
+    report+=denied?L"\r\n系统麦克风权限存在拒绝项":L"\r\n未发现明确拒绝项，仍需核对录音应用权限";
+    report+=!enabled?L" · 接收关闭":status==GProUsb::live?L" · 正在接收":status==GProUsb::idle?L" · 等待应用录音":L" · 接收未就绪";
+    report+=L"\r\n";
+    if(!configured)report+=L"D01 保存显示器局域网地址。";
+    else if(!paired)report+=L"D02 使用电视端的独立配对码连接。";
+    else if(!usb)report+=L"D03 如需 USB 输入，安装时勾选 USB microphone。";
+    else if(!enabled)report+=L"D04 请点连接麦克风，停止时设备会移除。";
+    else if(denied)report+=L"D05 检查 Windows 隐私设置中的麦克风访问权限。";
+    else if(!found)report+=L"D06 等候设备创建，仍不可见请检查 USBip 并重启。";
+    else if(status==GProUsb::live)report+=L"D07 已收到音频帧，使用系统录音机验证声音。";
+    else if(status==GProUsb::idle)report+=L"D08 请在录音机选择 Redmi G Pro 27U Microphone。";
+    else report+=L"D09 检查电视端共享和配对，停止接收后可单独测试传输。";
+    return report;
+}

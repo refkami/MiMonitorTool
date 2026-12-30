@@ -49,6 +49,13 @@ int main(int argc,char** argv) {
     assert(ParseCode(L"00aa 1234 5678 9000 0000 0000 0000 00FF",parsed));
     assert(parsed.bytes[1]==0xaa && parsed.bytes[15]==0xff);
     assert(SignalMeter::Db(0)==-96 && SignalMeter::Db(32768)==0);
+    {
+        auto hr=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
+        auto report=MonitorMic::Diagnostic(false);
+        assert(report.find(L"D01")!=std::wstring::npos && report.find(L"192.168.")==std::wstring::npos);
+        if(SUCCEEDED(hr))CoUninitialize();
+        puts("PASS: offline diagnostic without audio activation");
+    }
     std::atomic<bool> stopped{false};
     {
         Connection old{INVALID_SOCKET,Generation(),stopped};

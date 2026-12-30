@@ -198,7 +198,8 @@ public final class BleControlService extends Service {
             foreground = true;
             BootReceiver.scheduleCheck(this);
         }
-        worker.post(() -> checkHealth(true));
+        worker.removeCallbacks(wakeCheck);
+        worker.post(wakeCheck);
         return START_STICKY;
     }
 
@@ -217,6 +218,8 @@ public final class BleControlService extends Service {
             serverToStop.stop();
         }
         worker.post(() -> {
+            // The worker may have finished constructing a LAN server during shutdown.
+            if (lanServer != null) { lanServer.stop(); lanServer = null; }
             closeGatt();
             worker.removeCallbacksAndMessages(null);
             if (foreground) {
@@ -228,10 +231,13 @@ public final class BleControlService extends Service {
         super.onDestroy();
     }
 
+    private final Runnable wakeCheck = () -> checkHealth(true);
     private final class WakeReceiver extends BroadcastReceiver {
         @Override
         public void onReceive(Context context, Intent intent) {
-            if (foreground) worker.post(() -> checkHealth(true));
+            if (foreground && !destroyed && !worker.hasCallbacks(wakeCheck)) {
+                worker.postDelayed(wakeCheck, 150);
+            }
         }
     }
 
@@ -272,6 +278,7 @@ public final class BleControlService extends Service {
     private void checkHealth(boolean probeAdvertising) {
         if (destroyed) return;
         prepareMonitor();
+        if (destroyed) return;
         byte[] updated = MainActivity.token(this).getBytes(StandardCharsets.UTF_8);
         if (!Arrays.equals(token, updated)) {
             token = updated;
