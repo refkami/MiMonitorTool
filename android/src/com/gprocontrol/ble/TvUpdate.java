@@ -17,6 +17,7 @@ final class TvUpdate {
     static final String REPO="refkami/MiMonitorTool";
     static final String APK="GProControlBLE.apk";
     private boolean busy;
+    private boolean visible(Activity a){return !a.isFinishing() && !a.isDestroyed() && a.hasWindowFocus();}
 
     static String[] latest(String json) throws Exception {
         JSONArray list=new JSONArray(json);
@@ -42,6 +43,7 @@ final class TvUpdate {
         c.setRequestProperty("User-Agent","GProControl-TV");
         try {
             int status=c.getResponseCode();
+            if(!"https".equals(c.getURL().getProtocol()))throw new IOException("需要 HTTPS");
             if(status!=200)throw new IOException("GitHub HTTP "+status);
             try(InputStream in=c.getInputStream(); ByteArrayOutputStream out=new ByteArrayOutputStream()){
                 byte[] block=new byte[16384];
@@ -65,7 +67,7 @@ final class TvUpdate {
                 long current=a.getPackageManager().getPackageInfo(a.getPackageName(),0).getLongVersionCode();
                 a.runOnUiThread(()->{
                     busy=false;
-                    if(a.isFinishing()||a.isDestroyed())return;
+                    if(!visible(a))return;
                     if(Long.parseLong(f[2])<=current){note(a,"当前已是最新测试版");return;}
                     new AlertDialog.Builder(a).setTitle("发现电视端 "+f[1])
                         .setMessage("安装时服务会中断。保留已有设置，完成后请重新打开伴侣。")
@@ -101,6 +103,7 @@ final class TvUpdate {
                        !Arrays.equals(old.signingInfo.getApkContentsSigners(),next.signingInfo.getApkContentsSigners()))throw new SecurityException();
                 } finally {file.delete();}
                 if(!a.isFinishing()&&!a.isDestroyed())submit(a,bytes);
+                else a.runOnUiThread(()->note(a,"更新已取消，当前版本未变"));
             }catch(Exception e){
                 a.runOnUiThread(()->note(a,e instanceof SecurityException?"安装包或签名不匹配，已停止更新":"下载或安装失败，请重试或用电脑端更新"));
             }finally{a.runOnUiThread(()->busy=false);}

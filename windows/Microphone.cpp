@@ -39,6 +39,8 @@ constexpr wchar_t waiting[] = L"等待显示器开启麦克风或检查配对码
 constexpr wchar_t noCable[] = L"请在安装包中选择 USB 麦克风组件，安装后重启";
 constexpr wchar_t outputError[] = L"无法打开虚拟音频设备，正在重试";
 
+std::atomic<bool> sleeping{false};
+std::atomic<unsigned long long> powerEpoch{0};
 DWORD Generation() {
     DWORD value=0, size=sizeof(value);
     return RegGetValueW(HKEY_CURRENT_USER,reg,mode,RRF_RT_REG_DWORD,nullptr,&value,&size)==ERROR_SUCCESS ? value : 0;
@@ -185,12 +187,16 @@ struct Connection {
     std::atomic<bool>& stop;
     ~Connection() { if (s!=INVALID_SOCKET) closesocket(s); }
     ULONGLONG nextCheck=0;
+    ULONGLONG epoch=powerEpoch.load();
+    GProUsb::Bridge* bridge=nullptr;
+    ULONGLONG session=0;
     void Check() {
-        if (stop) throw waiting;
+        if (stop || sleeping || epoch!=powerEpoch.load()) throw waiting;
+        if(bridge && (!bridge->requested() || session!=bridge->session()))throw GProUsb::idle;
         auto now=GetTickCount64();
         if ((generation && Wake().Changed()) || now>=nextCheck) {
             if (Generation()!=generation) throw waiting;
-            nextCheck=now+100;
+            nextCheck=now+1000;
         }
     }
     void Connect(std::wstring const& host, unsigned short port=27895) {
@@ -333,6 +339,11 @@ bool MonitorMic::Enable(std::wstring const& hostPort, std::wstring const& code) 
     return SetGeneration(previous == MAXDWORD ? 1 : previous+1);
 }
 
+void MonitorMic::PowerChanged(bool suspend) {
+    sleeping=suspend;
+    ++powerEpoch;
+    Wake().Signal();
+}
 void MonitorMic::Disable() { SetGeneration(0); }
 bool MonitorMic::Enabled() { return Generation()!=0; }
 std::wstring MonitorMic::Status() {
@@ -353,6 +364,8 @@ void MonitorMic::Receiver::Run() {
     if (FAILED(hr)) { WSACleanup(); return; }
     DWORD retry=1500;
     while (!stop) {
+        auto epoch=powerEpoch.load();
+        if(sleeping){Wake().Wait(30000);continue;}
         DWORD generation=Generation();
         if (!generation) {
             retry=1500;
@@ -373,33 +386,38 @@ void MonitorMic::Receiver::Run() {
                 usb.open(path,stop);
                 DWORD delay=500;
                 auto opened=GetTickCount64();
-                while (!stop && generation==Generation()) {
+                while (!stop && epoch==powerEpoch.load() && generation==Generation()) {
                     if (!usb.valid() || (!usb.enumerated() && GetTickCount64()-opened>15000))
                         throw GProUsb::failed;
                     if (!usb.requested()) {
                         if (usb.enumerated()) Report(GProUsb::idle);
                         delay=500;
-                        Wake().Wait(100);
+                        usb.waitUntilNeeded(Wake().event,usb.enumerated()?5000:500);
                         continue;
                     }
                     struct Sink {
                         GProUsb::Bridge& usb;
+                        ULONGLONG id;
                         void Push(Frame const& frame) {
-                            usb.Push(frame);
+                            usb.Push(frame,id);
                             Report(GProUsb::live);
                         }
-                    } sink{usb};
+                    } sink{usb,usb.session()};
                     auto begin=GetTickCount64();
                     try {
                         Aes session;
                         session.Init(secret.bytes);
                         Connection tcp{INVALID_SOCKET,generation,stop};
+                        tcp.bridge=&usb;
+                        tcp.session=sink.id;
+                        tcp.epoch=epoch;
+                        tcp.Check();
                         tcp.Connect(host);
                         if (usb.requested()) MicWire::Stream(tcp,session,sink);
                     } catch (wchar_t const* error) { Report(error); }
                     usb.clear();
-                    if (stop || generation!=Generation()) break;
-                    if (!usb.requested()) continue;
+                    if (stop || epoch!=powerEpoch.load() || generation!=Generation()) break;
+                    if (!usb.requested() || sink.id!=usb.session()) continue;
                     if (GetTickCount64()-begin>10000) delay=500;
                     Wake().Wait(delay);
                     delay=(std::min)(4000UL,delay*2);
@@ -411,12 +429,14 @@ void MonitorMic::Receiver::Run() {
             Aes aes;
             aes.Init(secret.bytes);
             Connection tcp{INVALID_SOCKET,generation,stop};
+            tcp.epoch=epoch;
+            tcp.Check();
             tcp.Connect(host);
             MicWire::Stream(tcp,aes,cable);
         } catch (wchar_t const* error) { Report(error); }
           catch (...) { Report(waiting); }
         if (stop) break;
-        if (Generation()!=generation) { retry=1500; continue; }
+        if (epoch!=powerEpoch.load() || Generation()!=generation) { retry=1500; continue; }
         if (GetTickCount64()-attempt>=15000) retry=1500;
         Wake().Wait(retry);
         retry=(std::min)(retry*2,12000UL);

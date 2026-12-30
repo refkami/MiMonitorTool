@@ -31,7 +31,10 @@ shell("wm","size","1920x1080")
 shell("wm","density","220")
 shell("input","keyevent","KEYCODE_WAKEUP")
 shell("wm","dismiss-keyguard")
-assert "Success" in adb("install","-r","android/build/GProControlBLE.apk")
+baseline = "android/build/baseline.apk"
+cross = os.path.isfile(baseline)
+assert "Success" in adb("install","-r",baseline if cross else "android/build/GProControlBLE.apk")
+if cross: assert "versionName=1.2.2-usb.2" in shell("dumpsys","package",pkg)
 for name in ("BLUETOOTH_ADVERTISE","BLUETOOTH_SCAN","BLUETOOTH_CONNECT","POST_NOTIFICATIONS"):
     shell("pm","grant",pkg,"android.permission."+name)
 def launch():
@@ -76,4 +79,16 @@ wait_for("机身麦克风自检")
 assert stopped()
 shell("input","swipe","1530","940","1530","240","350")
 wait_for("检查更新")
+wait_for("一键诊断",True)
+wait_for("本机诊断")
+assert stopped()
+shell("input","keyevent","KEYCODE_BACK")
+if cross:
+    current=shell("dumpsys","package",pkg)
+    expected=ET.parse("android/AndroidManifest.xml").getroot().get("{http://schemas.android.com/apk/res/android}versionName")
+    assert "versionName="+expected in current
+    refused = subprocess.run(["adb","-s",serial,"install","-r",baseline],capture_output=True,text=True,timeout=35)
+    assert refused.returncode and "VERSION_DOWNGRADE" in refused.stdout+refused.stderr
+    assert "versionName=1.2.2-usb.2" not in shell("dumpsys","package",pkg)
+    print("PASS: upgraded usb.2 with data intact and rejected rollback")
 print("PASS: TV update control present and permission retained across signed install -r")

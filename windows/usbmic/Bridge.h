@@ -61,7 +61,13 @@ class Bridge {
 #endif
     Sock client;
     std::atomic<bool> done{false},dead{false},ready{false};
-    std::atomic<ULONGLONG> last{0};
+    std::atomic<ULONGLONG> last{0}, streamId{0};
+    HANDLE activity=CreateEventW(nullptr,FALSE,FALSE,nullptr);
+    void signal(){ if(activity)SetEvent(activity); }
+    void endStream(){
+        if(last.exchange(0))++streamId;
+        queue.clear();
+    }
     std::thread worker;
     Queue queue;
     std::string bus;
@@ -93,7 +99,7 @@ class Bridge {
             // Poll only the idle header. Bound partial reads/writes separately.
             if(!write && n==48 && p==headerStart){
                 fd_set fds;FD_ZERO(&fds);FD_SET(client.s,&fds);
-                timeval timeout{0,100000};
+                timeval timeout{0,350000};
                 int active=select(0,&fds,nullptr,nullptr,&timeout);
                 if(active<0)throw failed;
                 if(!active)continue;
@@ -139,8 +145,8 @@ class Bridge {
                     put(msg.data()+24,dir?U(msg.size()-48):size);
                 }
                 put(msg.data()+32,0xffffffff);
-                if(!dev.alt){last=0;queue.clear();}
-                if(ok && h[41]==6 && h[43]==2 && size>=payload.size() && payload.size()>9) ready=true;
+                if(!dev.alt)endStream();
+                if(ok && h[41]==6 && h[43]==2 && size>=payload.size() && payload.size()>9 && !ready.exchange(true))signal();
             } else if(ep==1 && dir && count && count<=1024){
                 iso.resize(count*16);transfer(iso.data(),iso.size());
                 U actual=0;
@@ -153,7 +159,16 @@ class Bridge {
                 auto now=Clock::now();
                 if(now>due+std::chrono::milliseconds(10))due=now;
                 due+=std::chrono::milliseconds(count);
-                last=GetTickCount64();
+                // No capture for late transfers following SET_INTERFACE(0).
+                if(dev.alt){
+                    auto tick=GetTickCount64();
+                    auto previous=last.load();
+                    if(!previous || tick-previous>=250){
+                        endStream();
+                        last=tick;
+                        signal();
+                    } else last=tick;
+                }
                 timer.wait(due);
                 put(msg.data()+24,actual);put(msg.data()+28,get(h+28));put(msg.data()+32,count);
                 msg.resize(48+actual);
@@ -168,6 +183,7 @@ public:
         done=true;
         if(client.s!=INVALID_SOCKET)shutdown(client.s,SD_BOTH);
         if(worker.joinable())worker.join();
+        if(activity)CloseHandle(activity);
         queue.clear();
     }
     void open(const std::wstring& path,std::atomic<bool>& stop) {
@@ -211,17 +227,22 @@ public:
         boundIO();
         worker=std::thread([this]{
             try { serve(); } catch(...){}
-            dead=true;
+            dead=true;signal();
             shutdown(client.s,SD_BOTH);
         });
     }
+    void waitUntilNeeded(HANDLE settings,DWORD timeout) const {
+        HANDLE handles[]={activity,settings};
+        if(!activity || !settings || WaitForMultipleObjects(2,handles,FALSE,timeout)==WAIT_FAILED)Sleep(100);
+    }
+    ULONGLONG session() const {return streamId.load();}
     bool valid() const {return !dead;}
     bool enumerated() const {return ready;}
     bool requested() const {auto tick=last.load();return !dead && tick && GetTickCount64()-tick<250;}
-    void Push(const std::array<B,960>& f){
+    void Push(const std::array<B,960>& f){Push(f,session());}
+    void Push(const std::array<B,960>& f, ULONGLONG id){
         if(dead)throw failed;
-        if(!requested())throw idle;
-        queue.push(f);
+        if(!queue.pushIf(f,[&]{return requested() && id==session();}))throw idle;
     }
     void clear(){queue.clear();}
 };

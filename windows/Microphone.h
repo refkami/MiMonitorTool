@@ -7,6 +7,7 @@
 namespace MonitorMic {
     bool Enable(std::wstring const& hostPort, std::wstring const& code);
     void Disable();
+    void PowerChanged(bool sleeping);
     bool Enabled();
     std::wstring Status();
 

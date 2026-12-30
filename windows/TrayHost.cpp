@@ -156,8 +156,14 @@ namespace
                 host.state->PollWindowsHdr();
                 return 0;
             }
+            if (msg == WM_POWERBROADCAST && w == PBT_APMSUSPEND)
+            {
+                MonitorMic::PowerChanged(true);
+                return TRUE;
+            }
             if (msg == WM_POWERBROADCAST && w == PBT_APMRESUMEAUTOMATIC)
             {
+                MonitorMic::PowerChanged(false);
                 Log::Line(L"Windows resumed from sleep, refreshing connection");
                 host.state->Refresh();
                 return TRUE;

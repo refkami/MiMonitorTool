@@ -48,7 +48,7 @@ public final class MicService extends Service {
     }
 
     private synchronized void update(String message) {
-        if (closing) return;
+        if (closing || message.equals(status)) return;
         status = message;
         getSystemService(NotificationManager.class).notify(ID, notice(message));
     }
@@ -72,11 +72,6 @@ public final class MicService extends Service {
         }
         armed = true;
         status = "等待配对电脑，尚未采集";
-        watchdog.scheduleAtFixedRate(() -> {
-            Socket s = peer;
-            long t = lastWrite;
-            if (t != 0 && SystemClock.elapsedRealtime() - t > 1800) close(s);
-        }, 500, 500, TimeUnit.MILLISECONDS);
         new Thread(this::serve, "monitor-microphone").start();
         return START_NOT_STICKY;
     }
@@ -103,8 +98,17 @@ public final class MicService extends Service {
                     if (hex.length() != 32) throw new IOException();
                     byte[] key = new byte[16];
                     for (int j=0; j<16; j++) key[j]=(byte)Integer.parseInt(hex.substring(j*2,j*2+2),16);
-                    MicStream stream = new MicStream(s.getInputStream(), s.getOutputStream(), key);
-                    if (!closing) capture(stream);
+                    MicStream stream;
+                    try { stream = new MicStream(s.getInputStream(), s.getOutputStream(), key); }
+                    finally { Arrays.fill(key, (byte)0); }
+                    if (closing) return;
+                    // Bind each watchdog to its own socket. No scheduled work while waiting.
+                    ScheduledFuture<?> timeout = watchdog.scheduleWithFixedDelay(() -> {
+                        long t = lastWrite;
+                        if (t != 0 && SystemClock.elapsedRealtime() - t > 1800) close(s);
+                    }, 500, 500, TimeUnit.MILLISECONDS);
+                    try { capture(stream); }
+                    finally { timeout.cancel(false); }
                 } catch (javax.crypto.AEADBadTagException bad) {
                     update("配对码不匹配，未采集");
                     SystemClock.sleep(500);

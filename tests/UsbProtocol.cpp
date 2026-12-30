@@ -66,12 +66,32 @@ struct Probe {
             for(U i=0;i<960;i++)f[i]=B((i*37+n*71)%251);
             b.Push(f);
         }
+        auto previous=b.session();
         alt(0);
+        assert(previous!=b.session());
+        bool stale=false;
+        try {b.Push(f,previous);}catch(wchar_t const*){stale=true;}
+        assert(stale);
         assert(!b.requested());
         auto ms=std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now()-started).count();
         printf("Stream: %lld ms for 3010 ms of audio\n",ms);
         fflush(stdout);
         assert(ms>=2950 && ms<3300);
+        Bytes request(64);
+        put(request.data(),1);put(request.data()+12,1);put(request.data()+16,1);
+        put(request.data()+24,96);put(request.data()+32,1);put(request.data()+52,96);
+        for(int i=0;i<30;i++){
+            auto r=exchange(request,160);
+            assert(!b.requested());
+            alt(1);
+            r=exchange(request,160);
+            assert(b.requested());
+            for(int k=48;k<144;k++)assert(r[k]==0);
+            try {b.Push(f,previous);assert(false);}catch(wchar_t const*){}
+            b.Push(f); b.Push(f);
+            alt(0);
+        }
+        puts("PASS: fast close and reopen rejects stale audio across 30 sessions");
         puts("PASS: 3010 USB/IP isochronous packets, byte-exact PCM and release");
     }
 };

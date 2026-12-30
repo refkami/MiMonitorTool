@@ -92,12 +92,22 @@ jobs:
         run: |
           $installer=(Get-ChildItem windows/dist/*-Setup.exe).FullName
           $dir="$env:RUNNER_TEMP/preview-test"
+          $old="$env:RUNNER_TEMP/previous.exe"
+          Invoke-WebRequest -Uri 'https://github.com/refkami/MiMonitorTool/releases/download/usb-1.2.2-usb.2/GProControl-1.2.2-usb.2-Windows-x64-Setup.exe' -OutFile $old
+          if ((Get-FileHash $old).Hash -ne "21fcff6f48caa6cf244da6db48fb4b42cf68fba062887aac6ce724538684ed11") { throw 'Invalid baseline' }
+          $p=Start-Process $old -Wait -PassThru -ArgumentList "/VERYSILENT /NORESTART /SUPPRESSMSGBOXES /DIR=`"$dir`""
+          if ($p.ExitCode -or (Get-FileHash "$dir/Assets/GProControlBLE.apk").Hash -ne "8233540952baf7063aabb26cd30fae712a64897b1d0e88485711c37c7fe9869d") { throw 'Baseline install failed' }
+          $appKey='HKCU:\Software\GProControl'
+          New-Item $appKey -Force | Out-Null
+          New-ItemProperty $appKey -Name AutoCheckUpdates -Value 0 -PropertyType DWord -Force | Out-Null
+          Set-Content "$dir/preview-marker" 'retain'
           foreach ($pass in 1,2) {
             $p=Start-Process $installer -Wait -PassThru -ArgumentList "/VERYSILENT /NORESTART /SUPPRESSMSGBOXES /DIR=`"$dir`""
             if ($p.ExitCode -or !(Test-Path "$dir/GProControl.exe")) { throw 'Installation failed' }
-            if ($pass -eq 1) { Set-Content "$dir/preview-marker" 'retain' }
+            if ((Get-ItemProperty $appKey).AutoCheckUpdates -ne 0) { throw 'Preference lost' }
           }
           if ((Get-Content "$dir/preview-marker") -ne 'retain' -or (Get-FileHash "$dir/Assets/GProControlBLE.apk").Hash -ne $env:TV_HASH) { throw 'Upgrade validation failed' }
+          Write-Host 'PASS: installed usb.2, upgraded and reinstalled, preserving preference and marker'
       - uses: actions/upload-artifact@v4
         with:
           name: GProControl-USB-x64
@@ -121,6 +131,9 @@ jobs:
           set -eu
           mkdir -p android/build
           cp updates/GProControlBLE.apk android/build/
+          git fetch --depth 1 origin efbe08b97b682150c27b6da05b8e2b4920069229442a2624016a5462b7a82ed9
+          git show FETCH_HEAD:updates/GProControlBLE.apk >android/build/baseline.apk
+          echo "8233540952baf7063aabb26cd30fae712a64897b1d0e88485711c37c7fe9869d  android/build/baseline.apk" | sha256sum -c -
           python3 tests/check_install.py
           export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
           export ANDROID_USER_HOME="$HOME/.android"

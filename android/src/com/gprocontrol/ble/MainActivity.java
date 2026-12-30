@@ -272,6 +272,8 @@ public final class MainActivity extends Activity {
 
         rightCol.addView(makeRemoteButton("检查更新 · USB 测试版", dp(10), false,
                 v -> updater.check(this)));
+        rightCol.addView(makeRemoteButton("一键诊断 · 不采集声音", dp(10), false,
+                v -> showDiagnostics()));
         body.addView(rightCol);
         root.addView(body);
 
@@ -410,6 +412,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onStart() {
         super.onStart();
+        nextAddressCheck = 0;
         if (isBleEnabled(this) && !BleControlService.hasBluetoothPermissions(this)) {
             if (!promptedPermissions) {
                 promptedPermissions = true;
@@ -424,7 +427,7 @@ public final class MainActivity extends Activity {
                     ? grantButton : lanToggleButton;
             if (first != null) first.post(first::requestFocus);
         }
-        ui.post(update);
+        ui.postDelayed(update, 1_000);
     }
 
     @Override
@@ -549,10 +552,43 @@ public final class MainActivity extends Activity {
         dialog.show();
     }
 
+    private void showDiagnostics() {
+        boolean permission=checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED;
+        boolean builtin=false;
+        try {
+            for(android.media.AudioDeviceInfo d:getSystemService(android.media.AudioManager.class)
+                    .getDevices(android.media.AudioManager.GET_DEVICES_INPUTS))
+                if(d.getType()==android.media.AudioDeviceInfo.TYPE_BUILTIN_MIC)builtin=true;
+        } catch(RuntimeException ignored){}
+        String version="unknown";
+        try {version=getPackageManager().getPackageInfo(getPackageName(),0).versionName;}
+        catch(PackageManager.NameNotFoundException ignored){}
+        boolean lan=isLanEnabled(this);
+        boolean address=getLocalIpv4()!=null;
+        String tip=!lan?"请开启局域网控制":!address?"请检查网络连接":!permission?"请在开启机身麦克风时授权":
+                !builtin?"未检测到机身输入，请检查系统隐私开关":!MicService.armed?"共享未开启，可先运行机身麦克风自检":
+                "请在电脑端检查麦克风连接和录音设备";
+        String report="TV "+version+" · Android API "+Build.VERSION.SDK_INT+
+                "\n局域网控制 "+(lan?"开":"关")+" · 网络地址 "+(address?"有":"无")+
+                "\n录音权限 "+(permission?"已授权":"未授权")+" · 内置输入 "+(builtin?"可见":"未发现")+
+                "\n麦克风共享 "+(MicService.armed?"开启":"关闭")+
+                "\n无障碍保活 "+(isAccessibilityEnabled()?"开":"关")+" · 省电豁免 "+(isBatteryOptimizationIgnored()?"有":"无")+
+                "\n\n"+tip;
+        new android.app.AlertDialog.Builder(this).setTitle("本机诊断 · 无配对码和地址")
+            .setMessage(report).setPositiveButton("关闭",null).show();
+    }
+
+    private long nextAddressCheck;
+    private String cachedAddress;
+    private int previousBadge = -1;
+    private static void textIfChanged(TextView view, String value) {
+        if (!android.text.TextUtils.equals(view.getText(),value)) view.setText(value);
+    }
+
     private void refreshUi() {
         testMicButton.setEnabled(!MicService.armed);
-        micButton.setText(MicService.armed ? "关闭机身麦克风" : "开启机身麦克风");
-        micState.setText("麦克风 · " + MicService.status);
+        textIfChanged(micButton, MicService.armed ? "关闭机身麦克风" : "开启机身麦克风");
+        textIfChanged(micState, "麦克风 · " + MicService.status);
         boolean btReady = BleControlService.hasBluetoothPermissions(this);
         boolean lanOn = isLanEnabled(this);
         boolean bleOn = isBleEnabled(this);
@@ -560,26 +596,35 @@ public final class MainActivity extends Activity {
         boolean batteryExempt = isBatteryOptimizationIgnored();
 
         grantButton.setVisibility((!bleOn || btReady) ? View.GONE : View.VISIBLE);
-        lanToggleButton.setText(lanOn ? "局域网控制\n● 已开启" : "局域网控制\n○ 已关闭");
-        bleToggleButton.setText(bleOn ? "蓝牙控制\n● 已开启" : "蓝牙控制\n○ 已关闭");
+        textIfChanged(lanToggleButton, lanOn ? "局域网控制\n● 已开启" : "局域网控制\n○ 已关闭");
+        textIfChanged(bleToggleButton, bleOn ? "蓝牙控制\n● 已开启" : "蓝牙控制\n○ 已关闭");
 
-        tokenValueView.setText(token(this));
-        String ip = getLocalIpv4();
-        lanAddrValueView.setText((ip != null && !ip.isEmpty())
+        textIfChanged(tokenValueView, token(this));
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (now >= nextAddressCheck) {
+            cachedAddress = getLocalIpv4();
+            nextAddressCheck = now + 5000;
+        }
+        String ip = cachedAddress;
+        textIfChanged(lanAddrValueView, (ip != null && !ip.isEmpty())
                 ? (ip + ":" + LanControlServer.TCP_PORT)
                 : "未获取到局域网 IP");
 
         // Header badge
-        boolean anyRunning = lanOn || (bleOn && btReady);
-        GradientDrawable badgeBg = new GradientDrawable();
-        badgeBg.setCornerRadius(dp(99));
-        badgeBg.setColor(Color.parseColor(anyRunning ? "#123524" : "#372125"));
-        headerBadge.setBackground(badgeBg);
-        headerBadge.setTextColor(Color.parseColor(anyRunning ? "#6EE7B7" : "#FCA5A5"));
-        if (lanOn && bleOn) headerBadge.setText("● 局域网 + 蓝牙运行中");
-        else if (lanOn) headerBadge.setText("● 仅局域网运行中");
-        else if (bleOn) headerBadge.setText("● 仅蓝牙运行中");
-        else headerBadge.setText("○ 服务已全部关闭");
+        int badge = (lanOn ? 1 : 0) | (bleOn && btReady ? 2 : 0);
+        if (badge != previousBadge) {
+            previousBadge = badge;
+            boolean anyRunning = badge != 0;
+            GradientDrawable badgeBg = new GradientDrawable();
+            badgeBg.setCornerRadius(dp(99));
+            badgeBg.setColor(Color.parseColor(anyRunning ? "#123524" : "#372125"));
+            headerBadge.setBackground(badgeBg);
+            headerBadge.setTextColor(Color.parseColor(anyRunning ? "#6EE7B7" : "#FCA5A5"));
+            if (badge == 3) headerBadge.setText("● 局域网 + 蓝牙运行中");
+            else if (lanOn) headerBadge.setText("● 仅局域网运行中");
+            else if (badge == 2) headerBadge.setText("● 仅蓝牙运行中");
+            else headerBadge.setText("○ 服务已全部关闭");
+        }
 
         StringBuilder sb = new StringBuilder();
         sb.append("局域网服务：").append(BleControlService.lanStatus).append('\n');
@@ -587,7 +632,7 @@ public final class MainActivity extends Activity {
         sb.append("蓝牙权限：").append(btReady ? "已授权" : "未授权（仅影响蓝牙）").append('\n');
         sb.append("无障碍保活：").append(accEnabled ? "已开启" : "未开启（建议开启）").append('\n');
         sb.append("电池优化：").append(batteryExempt ? "已忽略省电限制" : "默认（可选）");
-        statusView.setText(sb.toString());
+        textIfChanged(statusView, sb.toString());
     }
 
     private boolean isAccessibilityEnabled() {

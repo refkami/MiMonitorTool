@@ -58,7 +58,9 @@ final class MicCapture {
                 if (n < 0) throw new Unavailable("M04 · 系统读取失败");
                 if (n == 0) {
                     if (SystemClock.elapsedRealtime() - lastSample > 1500) throw new Unavailable("M05 · 未收到音频帧");
-                    SystemClock.sleep(2);
+                    // Wait for the outstanding PCM samples, capped for prompt cancellation.
+                    int pendingMs = (pcm.length-filled)*1000/(MicStream.RATE*2);
+                    SystemClock.sleep(Math.max(1,Math.min(6,pendingMs)));
                     continue;
                 }
                 lastSample = SystemClock.elapsedRealtime();

@@ -95,8 +95,11 @@ public:
         std::lock_guard<std::mutex> guard(lock);
         used=head=0;playing=false;ring.fill(0);
     }
-    void push(const std::array<B,960>& frame) {
+    void push(const std::array<B,960>& frame) { pushIf(frame,[]{return true;}); }
+    template<class Accept>
+    bool pushIf(const std::array<B,960>& frame,Accept accept) {
         std::lock_guard<std::mutex> guard(lock);
+        if(!accept())return false;
         if (used+frame.size()>ring.size()) {
             head=(head+used+frame.size())%ring.size();
             used=ring.size()-frame.size();
@@ -106,6 +109,7 @@ public:
         std::memcpy(ring.data()+tail,frame.data(),a);
         std::memcpy(ring.data(),frame.data()+a,frame.size()-a);
         used+=frame.size();
+        return true;
     }
     void pull(B* out,size_t n) {
         std::lock_guard<std::mutex> guard(lock);

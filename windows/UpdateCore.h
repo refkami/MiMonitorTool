@@ -8,7 +8,7 @@
 #endif
 
 #ifndef GPRO_APP_VERSION
-#define GPRO_APP_VERSION "1.2.2-usb.2"
+#define GPRO_APP_VERSION "1.2.2-usb.3"
 #endif
 
 namespace GProUpdate

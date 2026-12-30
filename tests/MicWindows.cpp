@@ -50,6 +50,16 @@ int main(int argc,char** argv) {
     assert(parsed.bytes[1]==0xaa && parsed.bytes[15]==0xff);
     assert(SignalMeter::Db(0)==-96 && SignalMeter::Db(32768)==0);
     std::atomic<bool> stopped{false};
+    {
+        Connection old{INVALID_SOCKET,Generation(),stopped};
+        MonitorMic::PowerChanged(true);
+        try{old.Check();assert(false);}catch(wchar_t const*){}
+        MonitorMic::PowerChanged(false);
+        try{old.Check();assert(false);}catch(wchar_t const*){}
+        Connection resumed{INVALID_SOCKET,Generation(),stopped};
+        resumed.Check();
+        puts("PASS: suspend cancels previous session and resume accepts a new session");
+    }
     for(int run=0;run<6;++run) {
         Secret secret;
         if(run==0) secret.bytes[0]=1;
