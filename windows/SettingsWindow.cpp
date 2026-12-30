@@ -990,7 +990,7 @@ StackPanel SettingsWindow::BuildSystemTab()
     });
     tab.Children().Append(m_startupSwitch);
 
-    m_autoUpdateSwitch = makeSwitch(L"启动时自动检查新版本（仅正式版）");
+    m_autoUpdateSwitch = makeSwitch(L"启动时自动检查新版本（USB 测试版）");
     m_autoUpdateSwitch.Toggled([this](auto const&, auto const&) {
         if (m_syncingSystem) return;
         Config::SetAutoCheckUpdates(m_autoUpdateSwitch.IsOn());
@@ -1018,12 +1018,10 @@ StackPanel SettingsWindow::BuildSystemTab()
     versionRow.Children().Append(m_checkUpdateBtn);
 
     m_downloadUpdateBtn = Button();
-    m_downloadUpdateBtn.Content(box_value(L"前往下载"));
+    m_downloadUpdateBtn.Content(box_value(L"下载并安装"));
     m_downloadUpdateBtn.Visibility(Visibility::Collapsed);
     m_downloadUpdateBtn.Click([this](auto const&, auto const&) {
-        std::wstring url = m_lastSnapshot.updateUrl[0] ? std::wstring(m_lastSnapshot.updateUrl)
-                                                       : L"https://github.com/lingjiameng/MiMonitorTool/releases";
-        ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        if (OnInstallUpdate) OnInstallUpdate();
     });
     versionRow.Children().Append(m_downloadUpdateBtn);
 
@@ -1141,7 +1139,7 @@ void SettingsWindow::ApplyState(
     if (m_checkUpdateBtn)
     {
         bool checking = (state.updateStatus == static_cast<int>(GProUpdate::Status::Checking));
-        m_checkUpdateBtn.IsEnabled(!checking);
+        m_checkUpdateBtn.IsEnabled(!checking && state.updateStatus != static_cast<int>(GProUpdate::Status::Downloading));
         m_checkUpdateBtn.Content(box_value(checking ? L"检查中…" : L"检查更新"));
     }
     if (m_downloadUpdateBtn)

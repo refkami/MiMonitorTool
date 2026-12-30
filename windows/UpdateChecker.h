@@ -14,6 +14,6 @@ namespace UpdateChecker
         std::wstring error;
     };
 
-    // Fetches the latest stable GitHub release asynchronously on a background thread.
+    void DownloadAsync(GProUpdate::ReleaseInfo release, std::function<void(std::wstring)> completion);
     void FetchLatestReleaseAsync(std::string currentVersion, std::function<void(Result)> completion);
 }

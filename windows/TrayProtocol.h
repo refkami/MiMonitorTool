@@ -50,6 +50,7 @@ namespace TrayProtocol
         ReloadSettings,
         CheckForUpdates,
         IgnoreUpdate,
+        InstallUpdate,
         Exit
     };
 

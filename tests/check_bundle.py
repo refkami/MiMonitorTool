@@ -8,7 +8,7 @@ apk = Path(sys.argv[1]).read_bytes()
 digest = hashlib.sha256(apk).hexdigest()
 with ZipFile(sys.argv[1]) as app:
     dex = app.read("classes.dex")
-    for name in ("MicService", "MicCheck", "MicCapture", "MicStream"):
+    for name in ("MicService", "MicCheck", "TvUpdate", "MicCapture", "MicStream"):
         if f"Lcom/gprocontrol/ble/{name};".encode() not in dex:
             raise SystemExit(f"Missing {name} in APK")
 print("PASS: microphone classes in APK", digest)

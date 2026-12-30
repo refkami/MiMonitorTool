@@ -43,6 +43,7 @@ public:
     std::function<void(std::string const&)> OnSavePresetsJson;
     std::function<void(std::string const&)> OnCapturePreset;
     std::function<void(std::string const&)> OnUpdatePresetSlot;
+    std::function<void()> OnInstallUpdate;
     std::function<void()> OnCheckForUpdates;
 
 private:

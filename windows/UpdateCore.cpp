@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <vector>
+#include <regex>
 
 namespace GProUpdate
 {
@@ -286,4 +287,19 @@ namespace GProUpdate
         }
         return info;
     }
+}
+
+GProUpdate::ReleaseInfo GProUpdate::Preview(std::string const& tag, std::string const& body)
+{
+    ReleaseInfo out;
+    if (body.size()>256) return out;
+    static std::regex const format(R"(GPRO1 ([0-9]{1,6}[.][0-9]{1,6}[.][0-9]{1,6}-usb[.][1-9][0-9]{0,7}) [1-9][0-9]{0,8} ([a-f0-9]{64}) [a-f0-9]{64})");
+    std::smatch m;
+    if (!std::regex_match(body,m,format) || tag!="usb-"+m[1].str()) return out;
+    out.version=m[1].str();
+    out.sha256=m[2].str();
+    out.tagName=tag;
+    out.valid=out.prerelease=true;
+    out.htmlUrl=std::string(kReleasesPageUrl)+"/tag/"+tag;
+    return out;
 }

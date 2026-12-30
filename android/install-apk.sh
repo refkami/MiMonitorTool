@@ -32,7 +32,7 @@ if [[ ! -x "$adb_path" ]]; then
     exit 1
 fi
 
-package="com.gprocontrol.ble"
+package="com.gprocontrol.preview"
 device=("$adb_path" -s "$serial")
 
 "$adb_path" connect "$serial"
@@ -43,11 +43,11 @@ done
 "${device[@]}" shell cmd deviceidle whitelist "+$package"
 
 result="$( "${device[@]}" shell "am broadcast --include-stopped-packages \
-    -n '$package/.MainActivity\$TokenReceiver' -a $package.ACTION_SET_TOKEN --es token_hex $token_hex" )"
+    -n '$package/com.gprocontrol.ble.MainActivity\$TokenReceiver' -a $package.ACTION_SET_TOKEN --es token_hex $token_hex" )"
 if ! grep -Eq 'Broadcast completed: result=-1([,[:space:]]|$)' <<< "$result"; then
   echo "Pairing not confirmed" >&2
   exit 1
 fi
-launch="$("${device[@]}" shell am start -W -n "$package/.MainActivity")"
+launch="$("${device[@]}" shell am start -W -n "$package/com.gprocontrol.ble.MainActivity")"
 [[ "$launch" == *"Status: ok"* ]] || { echo "Launch unconfirmed. Check pairing on monitor." >&2; exit 1; }
 echo "Installed. Read the pairing code on the monitor."

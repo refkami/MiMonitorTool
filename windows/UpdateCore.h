@@ -8,15 +8,15 @@
 #endif
 
 #ifndef GPRO_APP_VERSION
-#define GPRO_APP_VERSION "1.2.2-usb.1"
+#define GPRO_APP_VERSION "1.2.2-usb.2"
 #endif
 
 namespace GProUpdate
 {
-    inline constexpr char const* kGitHubOwner = "lingjiameng";
+    inline constexpr char const* kGitHubOwner = "refkami";
     inline constexpr char const* kGitHubRepo = "MiMonitorTool";
-    inline constexpr char const* kLatestReleaseApiPath = "/repos/lingjiameng/MiMonitorTool/releases/latest";
-    inline constexpr char const* kReleasesPageUrl = "https://github.com/lingjiameng/MiMonitorTool/releases";
+    inline constexpr char const* kLatestReleaseApiPath = "/repos/refkami/MiMonitorTool/releases?per_page=30";
+    inline constexpr char const* kReleasesPageUrl = "https://github.com/refkami/MiMonitorTool/releases";
 
     struct SemVer
     {
@@ -29,6 +29,7 @@ namespace GProUpdate
 
     struct ReleaseInfo
     {
+        std::string sha256;
         std::string tagName;
         std::string version;
         std::string htmlUrl;
@@ -45,8 +46,10 @@ namespace GProUpdate
         UpToDate = 2,
         Available = 3,
         Failed = 4,
+        Downloading = 5,
     };
 
+    ReleaseInfo Preview(std::string const& tag, std::string const& body);
     SemVer ParseSemVer(std::string_view raw);
     // Returns <0 if a < b, 0 if a == b, >0 if a > b.
     int CompareSemVer(SemVer const& a, SemVer const& b);

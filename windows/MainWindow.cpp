@@ -235,7 +235,7 @@ void MainWindow::BuildUi()
     header.Children().Append(m_configureButton);
     m_topArea.Children().Append(header);
 
-    // Compact Update Banner (shown only when a newer stable release is available and not ignored)
+    // Compact Update Banner (shown only when a newer preview is available and not ignored)
     m_updateBanner = Border();
     m_updateBanner.CornerRadius(CornerRadius{ 6, 6, 6, 6 });
     m_updateBanner.Padding(Thickness{ 10, 6, 8, 6 });
@@ -253,11 +253,9 @@ void MainWindow::BuildUi()
     m_updateBannerText.TextTrimming(TextTrimming::CharacterEllipsis);
     bannerGrid.Children().Append(m_updateBannerText);
 
-    auto downloadBtn = CreateSmallButton(L"前往下载");
+    auto downloadBtn = CreateSmallButton(L"下载并安装");
     downloadBtn.Click([this](auto const&, auto const&) {
-        std::wstring url = m_state.updateUrl[0] ? std::wstring(m_state.updateUrl)
-                                                : L"https://github.com/lingjiameng/MiMonitorTool/releases";
-        ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        if (m_send) m_send(TrayProtocol::Command::InstallUpdate, 0);
     });
     Grid::SetColumn(downloadBtn, 1);
     bannerGrid.Children().Append(downloadBtn);

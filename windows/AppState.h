@@ -89,7 +89,7 @@ public:
     void StartLanDiscovery();
     void InstallCompanionApp(std::wstring const& adbAddress);
 
-    // Stable release update check
+    void InstallUpdate();
     void CheckForUpdates(bool manual);
     void IgnoreAvailableUpdate();
 
@@ -187,6 +187,7 @@ private:
     uint64_t m_bleAudioRevision{}, m_bleBacklightRevision{};
     Ble::Client::Clock::time_point m_bleVolumeDue = Ble::Client::Clock::time_point::max();
 
+    GProUpdate::ReleaseInfo m_preview;
     bool m_updateCheckInFlight{ false };
     GProUpdate::Status m_updateStatus{ GProUpdate::Status::Idle };
     bool m_updateBannerVisible{ false };

@@ -8,7 +8,7 @@ import android.content.Intent;
 import android.os.SystemClock;
 
 public final class BootReceiver extends BroadcastReceiver {
-    static final String KEEP_ALIVE = "com.gprocontrol.ble.ACTION_KEEP_ALIVE";
+    static final String KEEP_ALIVE = "com.gprocontrol.preview.ACTION_KEEP_ALIVE";
 
     @Override
     public void onReceive(Context context, Intent intent) {

@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.gprocontrol.ble"
-    android:versionCode="30"
-    android:versionName="1.2.2-mic.3">
+    package="com.gprocontrol.preview"
+    android:versionCode="31"
+    android:versionName="1.2.2-usb.2">
     <uses-sdk android:minSdkVersion="34" android:targetSdkVersion="34" />
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
     <uses-permission android:name="android.permission.INTERNET" />
@@ -22,8 +22,10 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
-    <application android:allowBackup="false" android:label="GProControl">
-        <activity android:name=".MainActivity" android:exported="true">
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <application android:allowBackup="false" android:label="GProControl 测试版">
+        <receiver android:name="com.gprocontrol.ble.TvUpdate$Result" android:exported="false" />
+        <activity android:name="com.gprocontrol.ble.MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -31,11 +33,11 @@
             </intent-filter>
         </activity>
 
-        <service android:name=".MicService" android:exported="false" android:foregroundServiceType="microphone" />
-        <service android:name=".BleControlService" android:directBootAware="true"
+        <service android:name="com.gprocontrol.ble.MicService" android:exported="false" android:foregroundServiceType="microphone" />
+        <service android:name="com.gprocontrol.ble.BleControlService" android:directBootAware="true"
             android:exported="false" android:foregroundServiceType="connectedDevice|dataSync" />
 
-        <service android:name=".KeepAliveAccessibilityService" android:directBootAware="true"
+        <service android:name="com.gprocontrol.ble.KeepAliveAccessibilityService" android:directBootAware="true"
             android:exported="true" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>
                 <action android:name="android.accessibilityservice.AccessibilityService" />
@@ -44,7 +46,7 @@
                 android:resource="@xml/keep_alive_accessibility" />
         </service>
 
-        <receiver android:name=".BootReceiver" android:directBootAware="true" android:exported="true">
+        <receiver android:name="com.gprocontrol.ble.BootReceiver" android:directBootAware="true" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
@@ -52,11 +54,11 @@
                 <action android:name="miui.intent.action.BOOT_COMPLETED" />
                 <action android:name="mitv.action.STR_BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
-                <action android:name="com.gprocontrol.ble.ACTION_KEEP_ALIVE" />
+                <action android:name="com.gprocontrol.preview.ACTION_KEEP_ALIVE" />
             </intent-filter>
         </receiver>
 
-        <receiver android:name=".MainActivity$TokenReceiver" android:directBootAware="true"
+        <receiver android:name="com.gprocontrol.ble.MainActivity$TokenReceiver" android:directBootAware="true"
             android:exported="true" android:permission="android.permission.WRITE_SECURE_SETTINGS" />
     </application>
 </manifest>

@@ -64,12 +64,19 @@ jobs:
       - name: Build WinUI x64
         shell: pwsh
         run: ./windows/build.ps1
-      - uses: actions/download-artifact@v4
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52521903632
-          name: mic-companion
-          path: windows/build/Release/Assets
+      - name: Verify pinned TV signer and use the exact preview APK
+        shell: pwsh
+        run: |
+          $tools=Get-ChildItem "$env:ANDROID_HOME/build-tools" -Directory | Where-Object Name -match '^3[4-9][.]0[.]0$' | Sort-Object Name -Descending | Select-Object -First 1
+          $apk="updates/GProControlBLE.apk"
+          $info=& "$tools/apksigner.bat" verify --print-certs $apk
+          if ($LASTEXITCODE -or !($info -match 'certificate SHA-256 digest: 9b00c2f2b2c9a8a4098cfe7293748b7f11cabe28b289d5908257c0f43180ee82$')) { throw "Unexpected TV signature" }
+          $identity=(& "$tools/aapt.exe" dump badging $apk | Select-Object -First 1)
+          $version=(Get-Content windows/VERSION.txt -Raw).Trim()
+          $code=([xml](Get-Content android/AndroidManifest.xml -Raw)).manifest.versionCode
+          if (!$identity.Contains("name='com.gprocontrol.preview' versionCode='$code' versionName='$version'")) { throw "Unexpected TV identity $identity" }
+          Copy-Item $apk windows/build/Release/Assets/ -Force
+          "TV_HASH=$((Get-FileHash $apk).Hash.ToLowerInvariant())" >> $env:GITHUB_ENV
       - name: Bundle ADB from runner SDK and package
         shell: pwsh
         run: |
@@ -78,7 +85,18 @@ jobs:
           }
           ./windows/package.ps1 -UsbMicrophone
       - name: Verify Windows executable and exact companion in packaged ZIP
-        run: python tests/check_bundle.py windows/build/Release/Assets/GProControlBLE.apk "45bf0dec6f0175b3815ae3bb19a771720e7b69a25e719e75074d4be38b91beb6"
+        run: python tests/check_bundle.py windows/build/Release/Assets/GProControlBLE.apk "$env:TV_HASH"
+      - name: Verify unattended per-user upgrade and configuration retention
+        shell: pwsh
+        run: |
+          $installer=(Get-ChildItem windows/dist/*-Setup.exe).FullName
+          $dir="$env:RUNNER_TEMP/preview-test"
+          foreach ($pass in 1,2) {
+            $p=Start-Process $installer -Wait -PassThru -ArgumentList "/VERYSILENT /NORESTART /SUPPRESSMSGBOXES /DIR=`"$dir`""
+            if ($p.ExitCode -or !(Test-Path "$dir/GProControl.exe")) { throw 'Installation failed' }
+            if ($pass -eq 1) { Set-Content "$dir/preview-marker" 'retain' }
+          }
+          if ((Get-Content "$dir/preview-marker") -ne 'retain' -or (Get-FileHash "$dir/Assets/GProControlBLE.apk").Hash -ne $env:TV_HASH) { throw 'Upgrade validation failed' }
       - uses: actions/upload-artifact@v4
         with:
           name: GProControl-USB-x64

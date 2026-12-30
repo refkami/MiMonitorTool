@@ -881,7 +881,7 @@ bool Device::InstallCompanionApp(
 
     // The APK contains its own runtime assets. Its service stages and retries them.
     report(L"3/5 正在授予蓝牙与通知权限…");
-    constexpr wchar_t kPkg[] = L"com.gprocontrol.ble";
+    constexpr wchar_t kPkg[] = L"com.gprocontrol.preview";
     for (auto permission : { L"BLUETOOTH_ADVERTISE", L"BLUETOOTH_CONNECT", L"BLUETOOTH_SCAN", L"POST_NOTIFICATIONS" })
     {
         if (!Adb::ShellOn(adbAddress, std::wstring(L"pm grant ") + kPkg + L" android.permission." + permission))
@@ -908,14 +908,14 @@ bool Device::InstallCompanionApp(
         tokenHex.push_back(kHex[c & 0xF]);
     }
     auto result = Adb::ShellOn(adbAddress,
-        L"am broadcast --include-stopped-packages -a com.gprocontrol.ble.ACTION_SET_TOKEN "
-        L"-n 'com.gprocontrol.ble/.MainActivity$TokenReceiver' --es token_hex " + tokenHex);
+        L"am broadcast --include-stopped-packages -a com.gprocontrol.preview.ACTION_SET_TOKEN "
+        L"-n 'com.gprocontrol.preview/com.gprocontrol.ble.MainActivity$TokenReceiver' --es token_hex " + tokenHex);
     if (!result || !std::regex_search(*result, std::wregex(LR"(Broadcast completed: result=-1([,\s]|$))")))
     {
         outError = L"未收到显示器的配对确认";
         return false;
     }
-    auto launch = Adb::ShellOn(adbAddress, std::wstring(L"am start -W -n ") + kPkg + L"/.MainActivity", 15000);
+    auto launch = Adb::ShellOn(adbAddress, std::wstring(L"am start -W -n ") + kPkg + L"/com.gprocontrol.ble.MainActivity", 15000);
     if (!launch || launch->find(L"Status: ok") == std::wstring::npos)
     {
         outError = L"配对已写入，但应用启动未确认，请在显示器查看配对码";

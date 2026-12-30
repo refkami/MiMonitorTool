@@ -211,6 +211,7 @@ void App::Show(View view)
             m_settings->OnUpdatePresetSlot = [this](std::string const& id) {
                 SendCopyData(UpdatePresetSlotId, id.data(), id.size());
             };
+            m_settings->OnInstallUpdate = [this] { Request(UINT(Command::InstallUpdate), 0); };
             m_settings->OnCheckForUpdates = [this] { Request(UINT(Command::CheckForUpdates), 1); };
         }
         m_settings->ApplyState(m_state, m_presetsJson, m_scanResultsJson);

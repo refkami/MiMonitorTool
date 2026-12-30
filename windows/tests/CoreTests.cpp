@@ -357,6 +357,14 @@ static int TestUpdateCore()
     auto v1 = ParseSemVer("v1.2.1");
     CHECK(v1.valid && v1.major == 1 && v1.minor == 2 && v1.patch == 1 && v1.prerelease.empty());
 
+    std::string sha(64, 'a');
+    std::string body="GPRO1 1.2.2-usb.10 39 "+sha+" "+sha;
+    auto preview=Preview("usb-1.2.2-usb.10",body);
+    CHECK(preview.valid && preview.sha256==sha && IsNewerVersion("1.2.2-usb.2",preview.version));
+    CHECK(!Preview("usb-1.2.2-usb.9",body).valid);
+    CHECK(!Preview("usb-1.2.2-usb.10",body+"x").valid);
+    CHECK(!Preview("usb-1.2.2-usb.10",body.substr(0,body.size()-1)).valid);
+    CHECK(!Preview("usb-1.2.2-usb.10","GPRO1 ../x 39 "+sha+" "+sha).valid);
     auto vb1 = ParseSemVer("1.2.2-beta.1");
     CHECK(vb1.valid && vb1.major == 1 && vb1.minor == 2 && vb1.patch == 2 && vb1.prerelease == "beta.1");
 

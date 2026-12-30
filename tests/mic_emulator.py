@@ -4,7 +4,7 @@ from xml.etree import ElementTree as ET
 
 assert os.environ.get("GITHUB_ACTIONS") == "true"
 serial = "emulator-5554"
-pkg = "com.gprocontrol.ble"
+pkg = "com.gprocontrol.preview"
 
 def adb(*args):
     return subprocess.check_output(["adb","-s",serial,*args],timeout=35).decode("utf8", "replace")
@@ -35,7 +35,7 @@ assert "Success" in adb("install","-r","android/build/GProControlBLE.apk")
 for name in ("BLUETOOTH_ADVERTISE","BLUETOOTH_SCAN","BLUETOOTH_CONNECT","POST_NOTIFICATIONS"):
     shell("pm","grant",pkg,"android.permission."+name)
 def launch():
-    assert "Status: ok" in shell("am","start","-W","-n",pkg+"/.MainActivity")
+    assert "Status: ok" in shell("am","start","-W","-n",pkg+"/com.gprocontrol.ble.MainActivity")
 def stopped():
     return "MicService" not in shell("dumpsys","activity","services",pkg)
 launch()

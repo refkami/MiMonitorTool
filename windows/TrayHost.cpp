@@ -348,6 +348,7 @@ namespace
             case Command::RestoreBaseline: state->RestoreBaseline(); break;
             case Command::ReloadSettings: state->ReloadSettings(); break;
             case Command::CheckForUpdates: state->CheckForUpdates(value != 0); break;
+            case Command::InstallUpdate: state->InstallUpdate(); break;
             case Command::IgnoreUpdate: state->IgnoreAvailableUpdate(); break;
             case Command::Exit: PostQuitMessage(0); break;
             }

@@ -216,7 +216,7 @@ enum Device {
 
         // The APK stages its bundled runtime assets when the service starts.
         onProgress("正在授权并配置后台白名单...")
-        let pkg = "com.gprocontrol.ble"
+        let pkg = "com.gprocontrol.preview"
         for permission in ["BLUETOOTH_ADVERTISE", "BLUETOOTH_CONNECT", "BLUETOOTH_SCAN", "POST_NOTIFICATIONS"] {
             guard Adb.shellOn(adbAddress, "pm grant \(pkg) android.permission.\(permission)") != nil else {
                 return fail("授权失败：\(permission)")
@@ -228,12 +228,12 @@ enum Device {
         onProgress("正在确认配对并启动服务...")
         let hex = token.utf8.map { String(format: "%02x", $0) }.joined()
         let command = "am broadcast --include-stopped-packages -a \(pkg).ACTION_SET_TOKEN " +
-            "-n '\(pkg)/.MainActivity$TokenReceiver' --es token_hex \(hex)"
+            "-n '\(pkg)/com.gprocontrol.ble.MainActivity$TokenReceiver' --es token_hex \(hex)"
         guard let reply = Adb.shellOn(adbAddress, command),
               reply.range(of: #"Broadcast completed: result=-1([,\s]|$)"#, options: .regularExpression) != nil else {
             return fail("未收到显示器的配对确认")
         }
-        guard let launch = Adb.shellOn(adbAddress, "am start -W -n \(pkg)/.MainActivity", timeout: 15),
+        guard let launch = Adb.shellOn(adbAddress, "am start -W -n \(pkg)/com.gprocontrol.ble.MainActivity", timeout: 15),
               launch.contains("Status: ok") else {
             return fail("配对已写入，但应用启动未确认，请在显示器查看配对码")
         }

@@ -38,7 +38,7 @@ import java.util.Collections;
 import java.util.List;
 
 public final class MainActivity extends Activity {
-    static final String SET_TOKEN = "com.gprocontrol.ble.ACTION_SET_TOKEN";
+    static final String SET_TOKEN = "com.gprocontrol.preview.ACTION_SET_TOKEN";
     private static final String TOKEN_KEY = "token";
     private static final String LAN_ENABLED_KEY = "lan_enabled";
     private static final String BLE_ENABLED_KEY = "ble_enabled";
@@ -270,6 +270,8 @@ public final class MainActivity extends Activity {
         rightCol.addView(makeRemoteButton("打开电池优化设置（可选，防止杀后台）", 0, false,
                 v -> openBatterySettings()));
 
+        rightCol.addView(makeRemoteButton("检查更新 · USB 测试版", dp(10), false,
+                v -> updater.check(this)));
         body.addView(rightCol);
         root.addView(body);
 
@@ -516,6 +518,8 @@ public final class MainActivity extends Activity {
         micCheck.show();
     }
 
+    private final TvUpdate updater = new TvUpdate();
+
     private void enableMic() {
         if (!isLanEnabled(this)) {
             Toast.makeText(this, "请先开启局域网控制", Toast.LENGTH_LONG).show();
@@ -591,7 +595,7 @@ public final class MainActivity extends Activity {
         if (enabled == null || enabled.isEmpty()) return false;
         String pkg = getPackageName();
         String shortName = pkg + "/.KeepAliveAccessibilityService";
-        String fullName = pkg + "/" + pkg + ".KeepAliveAccessibilityService";
+        String fullName = pkg + "/" + KeepAliveAccessibilityService.class.getName();
         for (String item : enabled.split(":")) {
             if (shortName.equals(item) || fullName.equals(item)) return true;
         }

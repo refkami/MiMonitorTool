@@ -1636,6 +1636,8 @@ void AppState::CheckForUpdates(bool manual)
 {
     if (m_updateCheckInFlight) return;
     m_updateCheckInFlight = true;
+    m_updateBannerVisible = false;
+    m_preview = {};
     m_updateStatus = GProUpdate::Status::Checking;
     m_updateMessage = L"正在检查更新...";
     if (manual) Notify();
@@ -1656,14 +1658,15 @@ void AppState::CheckForUpdates(bool manual)
                 {
                     self->m_updateStatus = GProUpdate::Status::Idle;
                     self->m_updateMessage.clear();
+                    self->Notify();
                 }
                 return;
             }
 
-            // /releases/latest returns the latest stable release; double-check flags for safety.
-            if (!result.release.draft && !result.release.prerelease &&
+            if (result.release.valid && !result.release.draft && result.release.prerelease &&
                 GProUpdate::IsNewerVersion(self->m_currentVersion, result.release.version))
             {
+                self->m_preview = result.release;
                 self->m_updateStatus = GProUpdate::Status::Available;
                 self->m_latestVersion = result.release.version;
                 self->m_updateUrl = Config::Utf8ToWide(result.release.htmlUrl);
@@ -1677,9 +1680,9 @@ void AppState::CheckForUpdates(bool manual)
                 self->m_updateStatus = GProUpdate::Status::UpToDate;
                 self->m_latestVersion = result.release.version;
                 self->m_updateUrl = Config::Utf8ToWide(GProUpdate::kReleasesPageUrl);
-                self->m_updateMessage = L"当前已是最新版本";
+                self->m_updateMessage = L"当前已是最新 USB 测试版";
                 self->m_updateBannerVisible = false;
-                if (manual) self->Notify();
+                self->Notify();
             }
         });
     });
@@ -1691,4 +1694,25 @@ void AppState::IgnoreAvailableUpdate()
         Config::SetIgnoredUpdateVersion(m_latestVersion);
     m_updateBannerVisible = false;
     Notify();
+}
+
+void AppState::InstallUpdate()
+{
+    if (m_updateCheckInFlight || m_updateStatus != GProUpdate::Status::Available || !m_preview.valid) return;
+    m_updateCheckInFlight = true;
+    m_updateStatus = GProUpdate::Status::Downloading;
+    m_updateBannerVisible = false;
+    m_updateMessage = L"正在下载并校验安装包，请稍候…";
+    Notify();
+    auto self = shared_from_this();
+    UpdateChecker::DownloadAsync(m_preview, [self](std::wstring error) {
+        self->Post([self, error = std::move(error)] {
+            self->m_updateCheckInFlight = false;
+            if (error.empty()) { PostQuitMessage(0); return; }
+            self->m_updateStatus = GProUpdate::Status::Available;
+            self->m_updateMessage = error;
+            self->Notify();
+            MessageBoxW(nullptr,error.c_str(),L"GProControl 更新",MB_OK | MB_ICONWARNING);
+        });
+    });
 }

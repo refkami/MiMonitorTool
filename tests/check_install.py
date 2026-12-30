@@ -17,7 +17,7 @@ desktop_version = Path("windows/VERSION.txt").read_text().strip()
 expected_apk = {"1.2.2-usb.1": "1.2.2-mic.3"}.get(desktop_version, desktop_version)
 assert manifest.getroot().get(attr+"versionName") == expected_apk
 assert all(x.get(attr+"name") != "android.permission.WRITE_SECURE_SETTINGS" for x in manifest.findall("uses-permission"))
-assert any(x.get(attr+"name") == ".MainActivity$TokenReceiver" and
+assert any(x.get(attr+"name") == "com.gprocontrol.ble.MainActivity$TokenReceiver" and
            x.get(attr+"permission") == "android.permission.WRITE_SECURE_SETTINGS"
            for x in manifest.findall("application/receiver"))
 for file in ["macos/Sources/Core/Device.swift","windows/Device.cpp","android/install-apk.sh"]:
