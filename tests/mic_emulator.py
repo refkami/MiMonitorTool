@@ -67,3 +67,13 @@ wait_for("开启机身麦克风")
 assert stopped()
 assert "FATAL EXCEPTION" not in adb("logcat","-b","crash","-d","-s","AndroidRuntime")
 print("PASS: decline, explicit start, background and manual stop")
+
+# Reinstall the signed build without clearing user data or microphone permissions.
+assert "Success" in adb("install","-r","android/build/GProControlBLE.apk")
+assert "android.permission.RECORD_AUDIO: granted=true" in shell("dumpsys","package",pkg)
+launch()
+wait_for("机身麦克风自检")
+assert stopped()
+shell("input","swipe","1530","940","1530","240","350")
+wait_for("检查更新")
+print("PASS: TV update control present and permission retained across signed install -r")

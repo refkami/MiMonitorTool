@@ -4,7 +4,7 @@
 
 ## Windows x64 免费 USB 麦克风测试版
 
-1. 已有 mic.3 伴侣请保留，退出 Windows 旧托盘程序。下载本分支 Free USB microphone 工作流中的 GProControl-USB-x64 包，解压后运行 Setup.exe 结尾的文件。上游发行版不包含此功能。
+1. 已有 mic.3 伴侣请保留，按[切换说明](preview-updates.md)停用旧服务，退出 Windows 旧托盘程序。下载本分支 Free USB microphone 工作流中的 GProControl-USB-x64 包，解压后运行 Setup.exe 结尾的文件。上游发行版不包含此功能。
 2. 保存工作，安全弹出 USB 移动存储。勾选 USB microphone，确认管理员提示。安装会影响 USB 集线器及其连接的设备，完成后重启电脑。已装 USBip 时安装项会隐藏。无需关闭安全启动或启用测试签名。
 3. 伴侣开启机身麦克风。电脑设置选择局域网直连，输入独立配对码，点“连接麦克风”。在 Windows 录音机中选 Redmi G Pro 27U Microphone，等电脑端显示正在接收再说话，录制并回放。切换 HDMI 或 DP 后再试一次，检查断音、失真与延迟。
 4. 录音程序打开设备后才请求音频，声音设置页和后台程序也可能触发录音。点击停止会移除虚拟麦克风。彻底停用请同时关闭伴侣的麦克风共享。卸载 GProControl 会保留共享驱动，确认其他程序不用后可单独卸载 USBip。

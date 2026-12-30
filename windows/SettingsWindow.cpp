@@ -370,13 +370,13 @@ StackPanel SettingsWindow::BuildConnectionTab()
     StackPanel installBox;
     installBox.Spacing(8);
     TextBlock installTitle;
-    installTitle.Text(L"首次使用：通过 ADB 一键安装显示器伴侣 App");
+    installTitle.Text(L"通过 ADB 安装或更新电视测试版");
     installTitle.FontSize(13);
     installTitle.FontWeight(winrt::Windows::UI::Text::FontWeights::SemiBold());
     installBox.Children().Append(installTitle);
 
     TextBlock installDesc;
-    installDesc.Text(L"在显示器「设置 → 关于 → 连续点击产品型号」开启开发者模式并打开「网络 ADB 调试」后，填入显示器 IP 点击一键安装，将自动推送安装伴侣 App、授权权限、生成随机安全 Token 并同步到本机。");
+    installDesc.Text(L"首次切换请先关闭旧伴侣的麦克风、局域网、蓝牙与无障碍保活。开启网络 ADB 调试，填入显示器 IP 后安装内置测试版并同步控制码。首次使用需单独配对麦克风。");
     installDesc.FontSize(12);
     installDesc.TextWrapping(TextWrapping::Wrap);
     installDesc.Foreground(secondaryBrush);
@@ -401,7 +401,7 @@ StackPanel SettingsWindow::BuildConnectionTab()
     installRow.Children().Append(m_installScanBtn);
 
     m_installCompanionBtn = Button();
-    m_installCompanionBtn.Content(box_value(L"一键安装 App"));
+    m_installCompanionBtn.Content(box_value(L"安装或更新"));
     m_installCompanionBtn.Style(Application::Current().Resources().Lookup(box_value(L"AccentButtonStyle")).as<Style>());
     m_installCompanionBtn.Click([this](auto const&, auto const&) {
         if (OnInstallCompanion)
@@ -1034,6 +1034,15 @@ StackPanel SettingsWindow::BuildSystemTab()
     m_updateStatusText.Visibility(Visibility::Collapsed);
     updateCard.Children().Append(m_updateStatusText);
 
+    wchar_t pf[MAX_PATH]{};
+    bool hasUsb = SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_PROGRAM_FILES, nullptr, SHGFP_TYPE_CURRENT, pf)) &&
+        GetFileAttributesW((std::wstring(pf) + L"\\USBip\\usbip.exe").c_str()) != INVALID_FILE_ATTRIBUTES;
+    TextBlock driverNote;
+    driverNote.Text(hasUsb ? L"已检测到 USBip 程序。应用更新会保留现有驱动。" :
+                             L"未检测到 USBip。需要系统麦克风时请在安装向导中勾选 USB microphone。");
+    driverNote.TextWrapping(TextWrapping::Wrap);
+    driverNote.FontSize(12);
+    updateCard.Children().Append(driverNote);
     tab.Children().Append(updateCard);
 
     Button openLogsBtn;
@@ -1187,7 +1196,7 @@ void SettingsWindow::ApplyState(
     if (m_installCompanionBtn)
     {
         m_installCompanionBtn.IsEnabled(!state.installingCompanion);
-        m_installCompanionBtn.Content(box_value(state.installingCompanion ? L"安装中…" : L"一键安装 App"));
+        m_installCompanionBtn.Content(box_value(state.installingCompanion ? L"安装中…" : L"安装或更新"));
     }
     std::wstring installStatus(state.installStatus);
     if (m_installStatusText && installStatus != m_lastInstallStatus)

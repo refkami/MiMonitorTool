@@ -11,7 +11,7 @@
 namespace
 {
     using namespace winrt;
-    using namespace Windows::Security::Cryptography;
+    using namespace winrt::Windows::Security::Cryptography;
     namespace fs = std::filesystem;
     struct Internet {
         HINTERNET h;
@@ -58,7 +58,7 @@ namespace
         std::string json;
         Get(true,to_hstring(GProUpdate::kLatestReleaseApiPath).c_str(),2097152,
             [&](uint8_t* data,DWORD n){json.append(reinterpret_cast<char*>(data),n);});
-        auto list=Windows::Data::Json::JsonArray::Parse(to_hstring(json));
+        auto list=winrt::Windows::Data::Json::JsonArray::Parse(to_hstring(json));
         GProUpdate::ReleaseInfo best;
         for(auto const& value:list){
             auto item=value.GetObject();

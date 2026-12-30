@@ -115,7 +115,7 @@ namespace TrayProtocol
         int displayRefreshHz{ 0 };
         bool hudIsVolume{ true };
 
-        // App update check state (stable releases only)
+        // App update check state (USB preview)
         int updateStatus{ 0 }; // GProUpdate::Status
         bool updateBannerVisible{ false };
         wchar_t currentVersion[32]{};
