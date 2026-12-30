@@ -75,6 +75,7 @@ jobs:
           $version=(Get-Content windows/VERSION.txt -Raw).Trim()
           $code=([xml](Get-Content android/AndroidManifest.xml -Raw)).manifest.versionCode
           if (!$identity.Contains("name='com.gprocontrol.preview' versionCode='$code' versionName='$version'")) { throw "Unexpected TV identity $identity" }
+          New-Item -ItemType Directory -Force -Path windows/build/Release/Assets | Out-Null
           Copy-Item $apk windows/build/Release/Assets/ -Force
           "TV_HASH=$((Get-FileHash $apk).Hash.ToLowerInvariant())" >> $env:GITHUB_ENV
       - name: Bundle ADB from runner SDK and package
